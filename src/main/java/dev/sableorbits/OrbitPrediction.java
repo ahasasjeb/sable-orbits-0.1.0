@@ -61,31 +61,38 @@ final class OrbitPrediction {
     static List<Path> calculate(OrbitFrame frame) {
         var named = new EnumMap<Celestial, Particle>(Celestial.class);
         List<Particle> particles = new ArrayList<>();
+        List<Particle> sources = new ArrayList<>();
+        List<Particle> fragments = new ArrayList<>();
+        Vector3d delta = new Vector3d();
         for (var body : frame.bodies()) {
             if (!body.position().isFinite() || !body.velocity().isFinite()) continue;
             Particle particle = new Particle(body);
             particles.add(particle);
-            if (body.type() != null && !body.type().fragment()) named.put(body.type(), particle);
+            if (body.type() != null && body.type().fragment()) {
+                fragments.add(particle);
+            } else {
+                sources.add(particle);
+                if (body.type() != null) named.put(body.type(), particle);
+            }
         }
         for (Particle particle : particles) {
             particle.prepare(named);
             particle.points.add(new Vector3d(particle.position));
         }
-        kick(particles, STEP_SECONDS * 0.5);
+        kick(sources, fragments, delta, STEP_SECONDS * 0.5);
         for (int step = 1; step <= STEPS; step++) {
             for (Particle particle : particles) particle.position.fma(STEP_SECONDS, particle.velocity);
             for (Particle particle : particles) particle.sample(step);
-            if (step < STEPS) kick(particles, STEP_SECONDS);
+            if (step < STEPS) kick(sources, fragments, delta, STEP_SECONDS);
         }
         return particles.stream().map(p -> new Path(p.type, p.points)).toList();
     }
 
-    private static void kick(List<Particle> particles, double dt) {
-        Vector3d delta = new Vector3d();
-        for (int i = 0; i < particles.size(); i++) {
-            Particle a = particles.get(i);
-            for (int j = i + 1; j < particles.size(); j++) {
-                Particle b = particles.get(j);
+    private static void kick(List<Particle> sources, List<Particle> fragments, Vector3d delta, double dt) {
+        for (int i = 0; i < sources.size(); i++) {
+            Particle a = sources.get(i);
+            for (int j = i + 1; j < sources.size(); j++) {
+                Particle b = sources.get(j);
                 b.position.sub(a.position, delta);
                 double r2 = delta.lengthSquared();
                 if (r2 < 1e-12) continue;
@@ -95,6 +102,16 @@ final class OrbitPrediction {
                 double impulse = OrbitMath.impulseFactor(r2, a.mass, b.mass, dt, gravity);
                 a.velocity.fma(impulse / a.mass, delta);
                 b.velocity.fma(-impulse / b.mass, delta);
+            }
+        }
+        for (Particle fragment : fragments) {
+            for (Particle source : sources) {
+                source.position.sub(fragment.position, delta);
+                double r2 = delta.lengthSquared();
+                if (r2 < 1e-12) continue;
+                double gravity = OrbitMath.SOLAR_G;
+                if (source.gravitySource != null) gravity += source.gravitySource.localGravity(r2);
+                fragment.velocity.fma(dt * OrbitMath.testParticleFactor(r2, source.mass, gravity), delta);
             }
         }
     }

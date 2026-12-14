@@ -71,6 +71,10 @@ final class OrbitMath {
         return dt * Math.min(forceFactor, cap / Math.sqrt(r2));
     }
 
+    static double testParticleFactor(double r2, double sourceMass, double gravity) {
+        return Math.min(gravityFactor(r2, gravity) * sourceMass, MAX_PAIR_ACCELERATION / Math.sqrt(r2));
+    }
+
     static double circularRelativeSpeed(double r2, double a, double b, double gravity) {
         return Math.sqrt(gravityFactor(r2, gravity) * (a + b) * r2);
     }

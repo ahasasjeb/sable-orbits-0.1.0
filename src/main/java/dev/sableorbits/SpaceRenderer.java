@@ -26,6 +26,7 @@ import net.neoforged.neoforge.client.event.RegisterDimensionSpecialEffectsEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
@@ -47,6 +48,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     private static final ResourceLocation SKY = texture("milky_way");
     private static final ResourceLocation BODIES = texture("surfaces");
     private static final int ROWS = Celestial.ATLAS_ROWS;
+    private static final double FRAGMENT_DETAIL_RANGE_SQUARED = 96 * 96;
     // Front, right, back, left, north pole, south pole. Each row matches the cube-map generator.
     private static final int[][] CORNERS = {
             {6, 7, 5, 4}, {7, 3, 1, 5}, {3, 2, 0, 1}, {2, 6, 4, 0}, {2, 3, 7, 6}, {4, 5, 1, 0}
@@ -159,7 +161,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         RenderSystem.depthMask(true);
         if (level == world.get() && !current.isEmpty()) {
             RenderSystem.enableDepthTest();
-            drawSystem(level, partial, view, camera);
+            drawSystem(level, partial, view, camera, projection);
         }
         RenderSystem.enableCull();
         setupFog.run();
@@ -177,15 +179,15 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
             if (level.tickRateManager().isFrozen()) return target;
             var pose = body.renderPose(partial);
             return new Entry(target.id(), target.type(), Celestial.center(body, pose, target.type().side),
-                    new Quaternionf(pose.orientation()), 0);
+                    new Quaternionf(pose.orientation()), 0, false);
         }
         Entry from = previous.get(target.id());
         if (from == null || level.tickRateManager().isFrozen()) return target;
         return new Entry(target.id(), target.type(), from.center().lerp(target.center(), alpha, new Vector3d()),
-                from.rotation().slerp(target.rotation(), alpha, new Quaternionf()), target.pieces());
+                from.rotation().slerp(target.rotation(), alpha, new Quaternionf()), target.pieces(), target.expanded());
     }
 
-    private static void drawSystem(ClientLevel level, float partial, Matrix4f view, Camera camera) {
+    private static void drawSystem(ClientLevel level, float partial, Matrix4f view, Camera camera, Matrix4f projection) {
         Vec3 eye = camera.getPosition();
         float alpha = Math.clamp((level.getGameTime() - received + partial) / 4, 0, 1);
         List<Entry> bodies = new ArrayList<>(current.size());
@@ -213,7 +215,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         }
         var surfaces = mesh.build();
         if (surfaces != null) BufferUploader.drawWithShader(surfaces);
-        drawFragments(view, eye, bodies);
+        drawFragments(view, eye, projection, bodies);
 
         RenderSystem.depthMask(false);
         RenderSystem.enableBlend();
@@ -301,17 +303,34 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     }
 
     // Beyond Sable's tracking distance use vanilla atlas sprites and the surviving pieces.
-    private static void drawFragments(Matrix4f view, Vec3 eye, List<Entry> bodies) {
+    private static void drawFragments(Matrix4f view, Vec3 eye, Matrix4f projection, List<Entry> bodies) {
         RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_BLOCKS);
         BufferBuilder mesh = quads(DefaultVertexFormat.POSITION_TEX_COLOR);
         var renderer = Minecraft.getInstance().getBlockRenderer();
         Matrix4f transform = new Matrix4f();
+        Matrix4f origin = new Matrix4f();
+        FrustumIntersection frustum = new FrustumIntersection(new Matrix4f(projection).mul(view));
+        double far = Minecraft.getInstance().gameRenderer.getDepthFar() * 0.75;
         for (Entry entry : bodies) {
-            if (!entry.vanilla()) continue;
-            Matrix4f origin = relative(view, eye, entry.center()).rotate(entry.rotation());
-            var shape = Fragments.shape(entry.type(), entry.id());
-            for (int i = 0; i < shape.size(); i++) {
-                if ((entry.pieces() & 1L << i) == 0) continue;
+            long pieces = entry.pieces();
+            if (!entry.vanilla() || pieces == 0) continue;
+            double x = entry.center().x - eye.x;
+            double y = entry.center().y - eye.y;
+            double z = entry.center().z - eye.z;
+            double distanceSquared = x * x + y * y + z * z;
+            float scale = (float) Math.min(1, far / Math.sqrt(distanceSquared));
+            if (!frustum.testSphere((float) (scale * x), (float) (scale * y), (float) (scale * z), 12 * scale)) continue;
+            origin.set(view).scale(scale).translate((float) x, (float) y, (float) z).rotate(entry.rotation());
+            var shape = Fragments.shape(entry.type(), entry.id(), entry.expanded());
+            if (distanceSquared > FRAGMENT_DETAIL_RANGE_SQUARED) {
+                var block = shape.get(Long.numberOfTrailingZeros(pieces)).block();
+                var sprite = renderer.getBlockModel(block.defaultBlockState()).getParticleIcon();
+                transform.set(origin).scale((float) Math.cbrt(Long.bitCount(pieces)) * 0.5f);
+                cube(mesh, transform, 0, 1, null, sprite);
+                continue;
+            }
+            for (; pieces != 0; pieces &= pieces - 1) {
+                int i = Long.numberOfTrailingZeros(pieces);
                 var piece = shape.get(i);
                 var offset = piece.offset();
                 transform.set(origin).translate(offset.getX(), offset.getY(), offset.getZ()).scale(0.5f);

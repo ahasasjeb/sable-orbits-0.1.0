@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "dev.sableorbits.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["OrbitStorageMixin", "RingMassMixin", "SpaceChunkMixin"],
+  "mixins": ["FragmentPlotMixin", "OrbitStorageMixin", "RingMassMixin", "SpaceChunkMixin"],
   "injectors": { "defaultRequire": 1 }
 }

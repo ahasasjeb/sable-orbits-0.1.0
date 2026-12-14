@@ -21,10 +21,18 @@ final class Fragments {
     private static final Block[] ROCK = {Blocks.STONE, Blocks.ANDESITE, Blocks.TUFF,
             Blocks.COBBLESTONE, Blocks.DEEPSLATE, Blocks.GRANITE, Blocks.DIORITE};
     private static final Block[] FROST = {Blocks.PACKED_ICE, Blocks.PACKED_ICE, Blocks.BLUE_ICE, Blocks.ICE};
-    private static final int VARIANTS = 16;
+    private static final int LEGACY_VARIANTS = 16;
+    static final int VARIANTS = 256;
+    private static final Block[][] PALETTES = {
+            {Blocks.BASALT, Blocks.BLACKSTONE, Blocks.DEEPSLATE, Blocks.TUFF},
+            {Blocks.STONE, Blocks.ANDESITE, Blocks.COBBLESTONE, Blocks.DIORITE},
+            {Blocks.GRANITE, Blocks.TERRACOTTA, Blocks.BROWN_TERRACOTTA, Blocks.RED_TERRACOTTA},
+            {Blocks.CALCITE, Blocks.DIORITE, Blocks.TUFF, Blocks.SMOOTH_BASALT}
+    };
     private static final List<List<Piece>> RINGS = new ArrayList<>();
     private static final List<List<Piece>> ROCKS = new ArrayList<>();
     private static final List<List<Piece>> OUTER = new ArrayList<>();
+    private static final List<List<Piece>> BELT = new ArrayList<>();
 
     // Horizontal slices from top to bottom. Each occupied voxel has one bit in
     // the distant renderer's mask, in this same order on both ends of the wire.
@@ -174,19 +182,48 @@ final class Fragments {
             RINGS.add(ice(i));
             ROCKS.add(rock(i, false));
             OUTER.add(rock(i, true));
+            BELT.add(belt(i));
         }
     }
 
-    static List<Piece> shape(Celestial type, UUID id) {
+    static List<Piece> shape(Celestial type, UUID id, boolean expanded) {
         if (type.namedAsteroid()) return FIXED.get(type);
-        int variant = Math.floorMod(id.hashCode(), VARIANTS);
+        int variant = Math.floorMod(id.hashCode(), expanded ? VARIANTS : LEGACY_VARIANTS);
         return switch (type) {
             case ICE -> RINGS.get(variant);
-            case ASTEROID -> ROCKS.get(variant);
+            case ASTEROID -> expanded ? BELT.get(variant) : ROCKS.get(variant);
             case TROJAN -> ROCKS.get(variant).subList(0, 5);
             case KUIPER -> OUTER.get(variant);
             default -> throw new IllegalArgumentException(type.id());
         };
+    }
+
+    static long fullMask(int count) {
+        return -1L >>> (Long.SIZE - count);
+    }
+
+    private static List<Piece> belt(int variant) {
+        Random random = new Random(1061L * variant + 83567);
+        Block[] palette = PALETTES[variant % PALETTES.length];
+        int count = 5 + random.nextInt(60);
+        int xLimit = 2 + random.nextInt(4);
+        int yLimit = 1 + random.nextInt(3);
+        int zLimit = 2 + random.nextInt(4);
+        Block base = palette[random.nextInt(palette.length)];
+        List<Piece> pieces = new ArrayList<>(count);
+        Set<BlockPos> occupied = new HashSet<>();
+        pieces.add(new Piece(BlockPos.ZERO, base));
+        occupied.add(BlockPos.ZERO);
+        while (pieces.size() < count) {
+            BlockPos offset = pieces.get(random.nextInt(pieces.size())).offset
+                    .relative(Direction.from3DDataValue(random.nextInt(6)));
+            if (Math.abs(offset.getX()) > xLimit || Math.abs(offset.getY()) > yLimit
+                    || Math.abs(offset.getZ()) > zLimit || !occupied.add(offset)) continue;
+            Block block = random.nextInt(5) < 3 ? base : palette[random.nextInt(palette.length)];
+            if (random.nextInt(45) == 0) block = Blocks.RAW_IRON_BLOCK;
+            pieces.add(new Piece(offset, block));
+        }
+        return List.copyOf(pieces);
     }
 
     private static List<Piece> model(String slices) {

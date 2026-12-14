@@ -20,19 +20,22 @@ final class Gravity {
         final double mass;
         final double radius;
         final Node left, right;
+        final Celestial localSource;
 
-        Node(ServerSubLevel body, double mass, Vector3d center) {
+        Node(ServerSubLevel body, double mass, Vector3d center, Celestial type) {
             this.body = body;
             this.center = center;
             this.mass = mass;
             radius = 0;
             left = right = null;
+            localSource = type != null && type.localGravity(0) != 0 ? type : null;
         }
 
         Node(Node left, Node right) {
             this.left = left;
             this.right = right;
             body = null;
+            localSource = null;
             mass = left.mass + right.mass;
             center = left.center.lerp(right.center, right.mass / mass, new Vector3d());
             radius = Math.max(center.distance(left.center) + left.radius, center.distance(right.center) + right.radius);
@@ -58,11 +61,18 @@ final class Gravity {
 
     void step(List<ServerSubLevel> bodies, PhysicsPipeline pipeline, SolarSystem solar) {
         List<Node> nodes = new ArrayList<>(bodies.size());
+        List<ServerSubLevel> fragments = new ArrayList<>();
         for (ServerSubLevel body : bodies) {
             if (body.isRemoved() || body.getMassTracker().isInvalid()) continue;
             double mass = body.getMassTracker().getMass();
-            Vector3d center = SableOrbits.center(body);
-            if (mass > 0 && Double.isFinite(mass) && center.isFinite()) nodes.add(new Node(body, mass, center));
+            if (!(mass > 0 && Double.isFinite(mass))) continue;
+            Celestial type = solar == null ? null : solar.typeOf(body);
+            if (type != null && type.fragment()) {
+                fragments.add(body);
+            } else {
+                Vector3d center = SableOrbits.center(body);
+                if (center.isFinite()) nodes.add(new Node(body, mass, center, type));
+            }
         }
         if (nodes.size() <= DIRECT_LIMIT) {
             for (int i = 0; i < nodes.size(); i++) {
@@ -71,27 +81,55 @@ final class Gravity {
         } else {
             build(nodes).distribute();
         }
-        if (solar != null) {
-            for (Node host : nodes) {
-                Celestial type = solar.typeOf(host.body);
-                if (type == null || type.localGravity(0) == 0) continue;
-                for (Node neighbor : nodes) {
-                    double r2 = host.center.distanceSquared(neighbor.center);
-                    double local = type.localGravity(r2);
-                    if (local == 0 || r2 < 1e-12) continue;
-                    neighbor.center.sub(host.center, delta);
-                    delta.mul(OrbitMath.impulseFactor(r2, host.mass, neighbor.mass, dt, local));
-                    host.impulse.add(delta);
-                    neighbor.impulse.sub(delta);
-                }
+        for (Node host : nodes) {
+            if (host.localSource == null) continue;
+            for (Node neighbor : nodes) {
+                double r2 = host.center.distanceSquared(neighbor.center);
+                double local = host.localSource.localGravity(r2);
+                if (local == 0 || r2 < 1e-12) continue;
+                neighbor.center.sub(host.center, delta);
+                delta.mul(OrbitMath.impulseFactor(r2, host.mass, neighbor.mass, dt, local));
+                host.impulse.add(delta);
+                neighbor.impulse.sub(delta);
             }
         }
         for (Node node : nodes) {
-            if (!node.impulse.isFinite() || node.impulse.lengthSquared() < 1e-24) continue;
-            if (solar != null) solar.carryImpulse(node.body, node.impulse, node.mass);
-            node.body.logicalPose().transformNormalInverse(node.impulse);
-            pipeline.applyLinearAndAngularImpulse(node.body, node.impulse, ZERO, true);
+            apply(node.body, node.impulse, node.mass, pipeline, solar);
         }
+        Vector3d center = new Vector3d();
+        Vector3d impulse = new Vector3d();
+        for (ServerSubLevel body : fragments) {
+            double mass = body.getMassTracker().getMass();
+            body.logicalPose().transformPosition(center.set(body.getMassTracker().getCenterOfMass()));
+            testParticleKick(nodes, center, impulse.zero());
+            apply(body, impulse.mul(mass), mass, pipeline, solar);
+        }
+        if (solar != null) {
+            for (BeltData.Rock rock : solar.dormant()) {
+                testParticleKick(nodes, rock.position(), rock.velocity());
+                rock.position().fma(dt, rock.velocity());
+                rock.rotation().integrate(dt, rock.spin().x, rock.spin().y, rock.spin().z).normalize();
+            }
+            if (!solar.dormant().isEmpty()) solar.markBeltDirty();
+        }
+    }
+
+    private void testParticleKick(List<Node> sources, Vector3d position, Vector3d velocity) {
+        for (Node source : sources) {
+            source.center.sub(position, delta);
+            double r2 = delta.lengthSquared();
+            if (!(r2 >= 1e-12 && Double.isFinite(r2))) continue;
+            double g = gravity + (source.localSource == null ? 0 : source.localSource.localGravity(r2));
+            velocity.fma(dt * OrbitMath.testParticleFactor(r2, source.mass, g), delta);
+        }
+    }
+
+    private static void apply(ServerSubLevel body, Vector3d impulse, double mass,
+                              PhysicsPipeline pipeline, SolarSystem solar) {
+        if (!impulse.isFinite() || impulse.lengthSquared() < 1e-24) return;
+        if (solar != null) solar.carryImpulse(body, impulse, mass);
+        body.logicalPose().transformNormalInverse(impulse);
+        pipeline.applyLinearAndAngularImpulse(body, impulse, ZERO, true);
     }
 
     private Node build(List<Node> nodes) {

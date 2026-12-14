@@ -6,6 +6,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
@@ -17,6 +18,8 @@ import java.util.function.Consumer;
 /** Physics state for the debug overlay. A null type denotes a player-built rigid body. */
 record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
     private static final int MAX_STRUCTURES = 16;
+    private static final int MAX_FRAGMENTS = 12;
+    private static final double FRAGMENT_RANGE_SQUARED = 256 * 256;
     static final Type<OrbitFrame> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(SableOrbits.ID, "orbit_frame"));
     static final StreamCodec<RegistryFriendlyByteBuf, OrbitFrame> CODEC =
             StreamCodec.ofMember(OrbitFrame::write, OrbitFrame::read);
@@ -33,11 +36,13 @@ record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
     }
 
     record Body(Celestial type, double mass, Vector3d position, Vector3d velocity) {}
+    private record Nearby(double distance, Celestial type, Vector3d position, ServerSubLevel body, BeltData.Rock rock) {}
 
-    static OrbitFrame capture(ServerSubLevelContainer container, SolarSystem solar) {
+    static OrbitFrame capture(ServerSubLevelContainer container, SolarSystem solar, Vec3 viewer) {
         var pipeline = container.physicsSystem().getPipeline();
         List<Body> bodies = new ArrayList<>();
         var structures = new PriorityQueue<ServerSubLevel>(Comparator.comparingDouble(b -> b.getMassTracker().getMass()));
+        var fragments = new PriorityQueue<Nearby>(Comparator.comparingDouble(Nearby::distance).reversed());
         for (var body : container.getAllSubLevels()) {
             if (body.isRemoved() || body.getMassTracker().isInvalid()) continue;
             double mass = body.getMassTracker().getMass();
@@ -48,13 +53,37 @@ record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
                 if (structures.size() > MAX_STRUCTURES) structures.remove();
                 continue;
             }
-            bodies.add(new Body(type, mass, SableOrbits.center(body), pipeline.getLinearVelocity(body, new Vector3d())));
+            Vector3d position = SableOrbits.center(body);
+            if (type.fragment()) {
+                addNearby(fragments, viewer, type, position, body, null);
+            } else {
+                bodies.add(new Body(type, mass, position, pipeline.getLinearVelocity(body, new Vector3d())));
+            }
         }
         for (var body : structures) {
             bodies.add(new Body(null, body.getMassTracker().getMass(), SableOrbits.center(body),
                     pipeline.getLinearVelocity(body, new Vector3d())));
         }
+        for (var rock : solar.dormant()) {
+            addNearby(fragments, viewer, Celestial.ASTEROID, rock.position(), null, rock);
+        }
+        for (Nearby fragment : fragments.stream().sorted(Comparator.comparingDouble(Nearby::distance)).toList()) {
+            Vector3d velocity = fragment.body == null ? new Vector3d(fragment.rock.velocity())
+                    : pipeline.getLinearVelocity(fragment.body, new Vector3d());
+            bodies.add(new Body(fragment.type, 0, new Vector3d(fragment.position), velocity));
+        }
         return new OrbitFrame(bodies);
+    }
+
+    private static void addNearby(PriorityQueue<Nearby> fragments, Vec3 viewer, Celestial type, Vector3d position,
+                                  ServerSubLevel body, BeltData.Rock rock) {
+        double distance = position.distanceSquared(viewer.x, viewer.y, viewer.z);
+        if (distance > FRAGMENT_RANGE_SQUARED) return;
+        if (fragments.size() == MAX_FRAGMENTS) {
+            if (distance >= fragments.element().distance) return;
+            fragments.remove();
+        }
+        fragments.add(new Nearby(distance, type, position, body, rock));
     }
 
     private void write(RegistryFriendlyByteBuf buf) {

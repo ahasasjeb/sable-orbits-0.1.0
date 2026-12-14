@@ -35,6 +35,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -73,12 +76,22 @@ public final class SableOrbits {
     private static final Logger LOG = LogUtils.getLogger();
     private static final Vector3dc ZERO = new Vector3d();
     private static final int MAX_VOLUME = 4096;
+    private static final ModConfigSpec SERVER_CONFIG;
+    static final ModConfigSpec.IntValue MAIN_BELT_SIZE;
+
+    static {
+        var builder = new ModConfigSpec.Builder();
+        MAIN_BELT_SIZE = builder.comment("Main belt population. Raising this adds rocks to existing systems.")
+                .defineInRange("mainBeltSize", 120, 0, Fragments.VARIANTS);
+        SERVER_CONFIG = builder.build();
+    }
     private final SubLevelLoadingTicketType<Unit> pin =
             SubLevelLoadingTicketType.create(ResourceLocation.fromNamespaceAndPath(ID, "pin"), Unit.CODEC);
     private final Map<ServerLevel, Demo> demos = new WeakHashMap<>();
     private final Map<ServerLevel, SolarSystem> systems = new WeakHashMap<>();
 
-    public SableOrbits(IEventBus modBus) {
+    public SableOrbits(IEventBus modBus, ModContainer mod) {
+        mod.registerConfig(ModConfig.Type.SERVER, SERVER_CONFIG);
         BLOCKS.register(modBus);
         modBus.addListener(this::registerPackets);
         NeoForge.EVENT_BUS.register(this);
@@ -93,7 +106,7 @@ public final class SableOrbits {
     }
 
     private void registerPackets(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("6");
+        var registrar = event.registrar("7");
         registrar.playToClient(SystemSnapshot.TYPE, SystemSnapshot.CODEC,
                 (snapshot, context) -> SystemSnapshot.clientHandler.accept(snapshot));
         registrar.playToClient(OrbitFrame.TYPE, OrbitFrame.CODEC,
@@ -101,7 +114,8 @@ public final class SableOrbits {
         registrar.playToServer(OrbitFrame.Request.TYPE, StreamCodec.unit(OrbitFrame.Request.INSTANCE), (request, context) -> {
             if (!(context.player().level() instanceof ServerLevel level) || !isSpace(level)) return;
             ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
-            if (container != null) context.reply(OrbitFrame.capture(container, system(level, container)));
+            if (container != null) context.reply(OrbitFrame.capture(container, system(level, container),
+                    context.player().position()));
         });
     }
 
@@ -117,19 +131,22 @@ public final class SableOrbits {
         SolarSystem solar = system(level, container);
         if (!level.players().isEmpty()) solar.generate(container);
         if (!solar.exists()) return;
+        int serverTick = level.getServer().getTickCount();
+        if (serverTick % 4 == 0) solar.updateBelt(container);
         if (!level.tickRateManager().runsNormally()) {
             // Sable suspends the entire container during /tick freeze, including
             // tracking. Players can still fly and teleport between distant plots.
             for (ServerSubLevel body : container.getAllSubLevels()) body.updateLastPose();
             container.trackingSystem().tick(container);
-            solar.syncFrozen(level, container);
+            solar.syncFrozen(level, container, serverTick);
             return;
         }
         solar.resume();
         if (level.getGameTime() % 4 != 0 && !level.tickRateManager().isFrozen()) return;
         SUNLIGHT.get().update(level, solar.sun(container), Celestial.SUN.side);
         if (!level.players().isEmpty()) {
-            PacketDistributor.sendToPlayersInDimension(level, solar.snapshot(container));
+            var snapshot = solar.snapshot(container);
+            for (var player : level.players()) PacketDistributor.sendToPlayer(player, snapshot.near(player.position()));
         }
     }
 
@@ -189,8 +206,10 @@ public final class SableOrbits {
         for (var ticket : info.tickets()) {
             if (!ticket.type().equals(ORBIT)) continue;
             String key = (String) ticket.key();
-            if (ice && key.equals(SolarSystem.RING_ID)) return 0.005;
-            if (key.equals(SolarSystem.TROJAN_ID) && Fragments.isRock(state.getBlock())) return 0.005;
+            String oldKey = key.startsWith(SolarSystem.EXPANDED_PREFIX)
+                    ? SolarSystem.TICKET_PREFIX + key.substring(SolarSystem.EXPANDED_PREFIX.length()) : key;
+            if (ice && oldKey.equals(SolarSystem.RING_ID)) return 0.005;
+            if (oldKey.equals(SolarSystem.TROJAN_ID) && Fragments.isRock(state.getBlock())) return 0.005;
             return Fragments.naturalMass(key, pos.subtract(body.getPlot().getCenterBlock()), state.getBlock());
         }
         return 0;
@@ -286,7 +305,7 @@ public final class SableOrbits {
             Vector3d p = entry.center();
             say(source, String.format(Locale.ROOT, "%s  %.1f %.1f %.1f  %s", entry.type().id(), p.x, p.y, p.z, entry.id()));
         }
-        return say(source, entries.size() + " orbital bodies loaded.");
+        return say(source, entries.size() + " orbital bodies (" + solar.dormant().size() + " dormant).");
     }
 
     private static int fail(CommandSourceStack source, String reason) {
@@ -440,9 +459,8 @@ public final class SableOrbits {
         if (container == null) return;
         Demo demo = demos.get(level);
         if (demo != null && !demo.started) demo.start(container, system);
-        if (container.getAllSubLevels().size() < 2) return;
-
         SolarSystem family = system(level, container);
+        if (container.getAllSubLevels().size() < 2 && family.dormant().isEmpty()) return;
         boolean solar = family.exists();
         new Gravity(dt, solar ? OrbitMath.SOLAR_G : OrbitMath.G).step(container.getAllSubLevels(), system.getPipeline(), family);
         if (solar && demo != null && demo.started && !demo.lost) {
