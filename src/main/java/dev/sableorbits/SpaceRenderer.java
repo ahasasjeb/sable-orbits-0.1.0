@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
+import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -23,6 +24,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterDimensionSpecialEffectsEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
@@ -34,6 +37,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import static dev.sableorbits.Celestial.*;
 import static dev.sableorbits.SystemSnapshot.Entry;
@@ -55,6 +59,10 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     private static final Map<UUID, Entry> previous = new HashMap<>();
     private static List<Entry> current = List.of();
     private static long received;
+    private static long nextRequest;
+    private static OrbitFrame lastFrame;
+    private static CompletableFuture<List<OrbitPrediction.Path>> prediction;
+    private static List<OrbitPrediction.Path> paths = List.of();
 
     private SpaceRenderer() {
         super(Float.NaN, false, SkyType.NONE, false, false);
@@ -63,12 +71,14 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     @SubscribeEvent
     public static void register(RegisterDimensionSpecialEffectsEvent event) {
         SystemSnapshot.clientHandler = SpaceRenderer::receive;
+        OrbitFrame.clientHandler = SpaceRenderer::predict;
         event.register(SableOrbits.SPACE, new SpaceRenderer());
     }
 
     static void receive(SystemSnapshot packet) {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null || !level.dimension().location().equals(SableOrbits.SPACE)) return;
+        if (level != world.get()) clearPredictions();
         previous.clear();
         if (level == world.get() && !level.tickRateManager().isFrozen()) {
             for (Entry entry : current) previous.put(entry.id(), entry);
@@ -76,6 +86,30 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         world = new WeakReference<>(level);
         current = packet.entries();
         received = level.getGameTime();
+    }
+
+    @SubscribeEvent
+    public static void unload(LevelEvent.Unload event) {
+        if (event.getLevel() != world.get()) return;
+        world.clear();
+        current = List.of();
+        previous.clear();
+        clearPredictions();
+    }
+
+    private static void clearPredictions() {
+        nextRequest = 0;
+        lastFrame = null;
+        prediction = null;
+        paths = List.of();
+    }
+
+    private static void predict(OrbitFrame frame) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || client.level != world.get() || !client.getDebugOverlay().showDebugScreen()) return;
+        if (frame.equals(lastFrame)) return;
+        lastFrame = frame;
+        prediction = CompletableFuture.supplyAsync(() -> OrbitPrediction.calculate(frame), Util.backgroundExecutor());
     }
 
     private static ResourceLocation texture(String path) {
@@ -185,6 +219,11 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        if (Minecraft.getInstance().getDebugOverlay().showDebugScreen()) {
+            drawPredictions(view, eye);
+        } else if (nextRequest != 0 || lastFrame != null) {
+            clearPredictions();
+        }
         BufferBuilder glow = quads(DefaultVertexFormat.POSITION_COLOR);
         for (Entry entry : bodies) {
             if (entry.type() == SUN || entry.type() == EARTH) {
@@ -196,6 +235,69 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         if (data != null) BufferUploader.drawWithShader(data);
         RenderSystem.disableBlend();
         RenderSystem.depthMask(true);
+    }
+
+    private static void drawPredictions(Matrix4f view, Vec3 eye) {
+        if (prediction != null && prediction.isDone()) {
+            paths = prediction.join();
+            prediction = null;
+        }
+        long now = Util.getMillis();
+        if (prediction == null && now >= nextRequest) {
+            PacketDistributor.sendToServer(OrbitFrame.Request.INSTANCE);
+            // Commands can still alter velocity while frozen. Identical frames
+            // reuse the cached paths without starting another integration.
+            nextRequest = now + 1000;
+        }
+        if (paths.isEmpty()) return;
+
+        BufferBuilder lines = Tesselator.getInstance().begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+        double far = Minecraft.getInstance().gameRenderer.getDepthFar() * 0.75;
+        Vector3d offset = new Vector3d();
+        Vector3f from = new Vector3f();
+        for (var path : paths) {
+            Celestial type = path.type();
+            var points = path.points();
+            double distance = points.getFirst().distance(eye.x, eye.y, eye.z);
+            boolean fragment = type != null && type.fragment();
+            if (fragment && distance > 1200) continue;
+            if (type != null && type.primary != null && distance > 2400) continue;
+            int rgb = orbitColor(type);
+            int opacity = fragment ? 115 : 235;
+            int previousColor = 0;
+            for (int i = 0; i < points.size(); i++) {
+                offset.set(points.get(i)).sub(eye.x, eye.y, eye.z);
+                double length = offset.length();
+                if (length > far) offset.mul(far / length);
+                int alpha = (int) (opacity * (1.0 - (double) i / (points.size() - 1)));
+                int color = rgb | (alpha << 24);
+                if (i > 0) {
+                    lines.addVertex(view, from.x, from.y, from.z).setColor(previousColor);
+                    lines.addVertex(view, (float) offset.x, (float) offset.y, (float) offset.z).setColor(color);
+                }
+                offset.get(from);
+                previousColor = color;
+            }
+        }
+        var data = lines.build();
+        if (data != null) BufferUploader.drawWithShader(data);
+    }
+
+    private static int orbitColor(Celestial type) {
+        return switch (type) {
+            case null -> 0x69ff95;
+            case SUN, VENUS, SATURN -> 0xffdc78;
+            case EARTH -> 0x4ddaff;
+            case MARS -> 0xff7554;
+            case JUPITER -> 0xffad65;
+            case URANUS -> 0x69ffdc;
+            case NEPTUNE -> 0x709dff;
+            case ICE, MOON, PHOBOS, DEIMOS, IO, EUROPA, GANYMEDE, CALLISTO, ENCELADUS, DIMORPHOS,
+                    TITAN, TITANIA, OBERON, TRITON, CHARON -> 0xc4eaff;
+            case ASTEROID, TROJAN, KUIPER, DIDYMOS, EROS, VESTA, BENNU -> 0xe6bf96;
+            case ARROKOTH -> 0xff916b;
+            default -> 0xcebaff;
+        };
     }
 
     // Beyond Sable's tracking distance use vanilla atlas sprites and the surviving pieces.

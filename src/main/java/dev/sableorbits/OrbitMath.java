@@ -1,6 +1,8 @@
 package dev.sableorbits;
 
-/** The softened two-body law shared by the simulation and circular-orbit initializer. */
+import org.joml.Vector3d;
+
+/** The softened two-body law shared by the simulation and orbit initialization. */
 public final class OrbitMath {
     static final double G = 160.0;
     // Relative to the original 250-block/AU simulation. At 20 TPS a second now
@@ -12,21 +14,65 @@ public final class OrbitMath {
 
     private OrbitMath() {}
 
+    record State(Vector3d position, Vector3d velocity) {
+        // Rotate the complete orbit, including the radial speed on an ellipse.
+        State rotated(double angle) {
+            Vector3d axis = position.cross(velocity, new Vector3d()).normalize();
+            return new State(new Vector3d(position).rotateAxis(angle, axis.x, axis.y, axis.z),
+                    new Vector3d(velocity).rotateAxis(angle, axis.x, axis.y, axis.z));
+        }
+    }
+
+    /** Distances in blocks, angles in radians. The orbital plane is XZ with +Y up. */
+    record Elements(double axis, double eccentricity, double tilt, double longitude, double periapsis, double node) {
+        static Elements solar(double au, double e, double inclination, double longitude, double perihelion, double node) {
+            double axis = au * Celestial.AU;
+            // Leave room above y=156 for satellites (Oberon reaches ~46 blocks) and building.
+            double maxHeight = au > 5 && au < 31 ? 36 : 65;
+            double tilt = Math.min(Math.toRadians(inclination), Math.asin(maxHeight / (axis * (1 + e))));
+            return new Elements(axis, e, -tilt, Math.toRadians(longitude), Math.toRadians(perihelion), Math.toRadians(node));
+        }
+
+        State initial(double circularSpeed) {
+            double mean = Math.IEEEremainder(longitude - periapsis, Math.TAU);
+            double anomaly = mean;
+            for (int i = 0; i < 8; i++) {
+                double correction = (anomaly - eccentricity * Math.sin(anomaly) - mean)
+                        / (1 - eccentricity * Math.cos(anomaly));
+                anomaly -= correction;
+                if (Math.abs(correction) < 1e-13) break;
+            }
+            double cos = Math.cos(anomaly);
+            double sin = Math.sin(anomaly);
+            double aspect = Math.sqrt(1 - eccentricity * eccentricity);
+            double speed = circularSpeed / (1 - eccentricity * cos);
+            return new State(orient(axis * (cos - eccentricity), axis * aspect * sin),
+                    orient(-speed * sin, speed * aspect * cos));
+        }
+
+        private Vector3d orient(double x, double z) {
+            return new Vector3d(x, 0, z).rotateY(node - periapsis).rotateX(tilt).rotateY(-node);
+        }
+    }
+
     // With softened gravity the orbital period scales as (r² + ε²)^(3/4).
     static double resonantRadius(double inner, double periodRatio) {
         double epsilon2 = SOFTENING * SOFTENING;
         return Math.sqrt((inner * inner + epsilon2) * Math.pow(periodRatio, 4.0 / 3.0) - epsilon2);
     }
 
-    static double impulseFactor(double r2, double a, double b, double dt, double gravity) {
+    static double gravityFactor(double r2, double gravity) {
         double softened = r2 + SOFTENING * SOFTENING;
-        double forceFactor = gravity * a * b / (softened * Math.sqrt(softened));
+        return gravity / (softened * Math.sqrt(softened));
+    }
+
+    static double impulseFactor(double r2, double a, double b, double dt, double gravity) {
+        double forceFactor = gravityFactor(r2, gravity) * a * b;
         double cap = MAX_PAIR_ACCELERATION * Math.min(a, b);
         return dt * Math.min(forceFactor, cap / Math.sqrt(r2));
     }
 
     static double circularRelativeSpeed(double r2, double a, double b, double gravity) {
-        double softened = r2 + SOFTENING * SOFTENING;
-        return Math.sqrt(gravity * (a + b) * r2 / (softened * Math.sqrt(softened)));
+        return Math.sqrt(gravityFactor(r2, gravity) * (a + b) * r2);
     }
 }

@@ -88,6 +88,7 @@ final class Gravity {
         }
         for (Node node : nodes) {
             if (!node.impulse.isFinite() || node.impulse.lengthSquared() < 1e-24) continue;
+            if (solar != null) solar.carryImpulse(node.body, node.impulse, node.mass);
             node.body.logicalPose().transformNormalInverse(node.impulse);
             pipeline.applyLinearAndAngularImpulse(node.body, node.impulse, ZERO, true);
         }

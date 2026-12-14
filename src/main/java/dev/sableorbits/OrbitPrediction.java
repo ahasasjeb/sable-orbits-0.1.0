@@ -1,0 +1,104 @@
+package dev.sableorbits;
+
+import org.joml.Vector3d;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+
+/** Client-side leapfrog integration on copies of a server frame. */
+final class OrbitPrediction {
+    private static final int STEP_SECONDS = 4;
+    private static final int STEPS = 3600 / STEP_SECONDS;
+
+    record Path(Celestial type, List<Vector3d> points) {}
+
+    private static final class Particle {
+        final Celestial type;
+        final Celestial gravitySource;
+        final double mass;
+        final Vector3d position;
+        final Vector3d velocity;
+        final List<Vector3d> points = new ArrayList<>();
+        Particle parent;
+        int lastStep = STEPS;
+        int stride = 4;
+
+        Particle(OrbitFrame.Body body, boolean legacy) {
+            type = body.type();
+            boolean localGravity = !legacy || type == Celestial.DIDYMOS;
+            gravitySource = localGravity && type != null && type.localGravity(0) > 0 ? type : null;
+            mass = body.mass();
+            position = new Vector3d(body.position());
+            velocity = new Vector3d(body.velocity());
+        }
+
+        void prepare(EnumMap<Celestial, Particle> named) {
+            if (type == null || type == Celestial.SUN) return;
+            parent = named.get(type == Celestial.ICE ? Celestial.SATURN : type.primary);
+            Particle focus = parent == null ? named.get(Celestial.SUN) : parent;
+            if (focus == null) return;
+            // Estimate a period only to limit overdraw. All positions come from the integration.
+            double r2 = position.distanceSquared(focus.position);
+            double gravity = OrbitMath.SOLAR_G;
+            if (focus.gravitySource != null) gravity += focus.gravitySource.localGravity(r2);
+            double frequency = Math.sqrt(OrbitMath.gravityFactor(r2, gravity) * (mass + focus.mass));
+            double period = Math.TAU / frequency;
+            double span = type == Celestial.ICE ? period / 14 : period;
+            lastStep = Math.clamp((int) Math.ceil(span / STEP_SECONDS), 1, STEPS);
+            stride = Math.clamp(lastStep / 160, 1, 5);
+        }
+
+        void sample(int step) {
+            if (step > lastStep || (step % stride != 0 && step != lastStep)) return;
+            Vector3d point = new Vector3d(position);
+            // In a moon's local view subtract the motion of its host, keeping its
+            // present position as the origin. Planet paths use world coordinates.
+            if (parent != null) point.sub(parent.position).add(parent.points.getFirst());
+            points.add(point);
+        }
+    }
+
+    static List<Path> calculate(OrbitFrame frame) {
+        var named = new EnumMap<Celestial, Particle>(Celestial.class);
+        List<Particle> particles = new ArrayList<>();
+        for (var body : frame.bodies()) {
+            if (!body.position().isFinite() || !body.velocity().isFinite()) continue;
+            Particle particle = new Particle(body, frame.legacy());
+            particles.add(particle);
+            if (body.type() != null && !body.type().fragment()) named.put(body.type(), particle);
+        }
+        for (Particle particle : particles) {
+            particle.prepare(named);
+            particle.points.add(new Vector3d(particle.position));
+        }
+        kick(particles, STEP_SECONDS * 0.5);
+        for (int step = 1; step <= STEPS; step++) {
+            for (Particle particle : particles) particle.position.fma(STEP_SECONDS, particle.velocity);
+            for (Particle particle : particles) particle.sample(step);
+            if (step < STEPS) kick(particles, STEP_SECONDS);
+        }
+        return particles.stream().map(p -> new Path(p.type, p.points)).toList();
+    }
+
+    private static void kick(List<Particle> particles, double dt) {
+        Vector3d delta = new Vector3d();
+        for (int i = 0; i < particles.size(); i++) {
+            Particle a = particles.get(i);
+            for (int j = i + 1; j < particles.size(); j++) {
+                Particle b = particles.get(j);
+                b.position.sub(a.position, delta);
+                double r2 = delta.lengthSquared();
+                if (r2 < 1e-12) continue;
+                double gravity = OrbitMath.SOLAR_G;
+                if (a.gravitySource != null) gravity += a.gravitySource.localGravity(r2);
+                if (b.gravitySource != null) gravity += b.gravitySource.localGravity(r2);
+                double impulse = OrbitMath.impulseFactor(r2, a.mass, b.mass, dt, gravity);
+                a.velocity.fma(impulse / a.mass, delta);
+                b.velocity.fma(-impulse / b.mass, delta);
+            }
+        }
+    }
+
+    private OrbitPrediction() {}
+}

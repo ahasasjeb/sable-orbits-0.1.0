@@ -23,9 +23,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Unit;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -43,6 +45,7 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+import org.joml.Vector3f;
 import org.slf4j.Logger;
 
 import java.util.ArrayDeque;
@@ -91,8 +94,16 @@ public final class SableOrbits {
     }
 
     private void registerPackets(RegisterPayloadHandlersEvent event) {
-        event.registrar("2").playToClient(SystemSnapshot.TYPE, SystemSnapshot.CODEC,
+        var registrar = event.registrar("5");
+        registrar.playToClient(SystemSnapshot.TYPE, SystemSnapshot.CODEC,
                 (snapshot, context) -> SystemSnapshot.clientHandler.accept(snapshot));
+        registrar.playToClient(OrbitFrame.TYPE, OrbitFrame.CODEC,
+                (frame, context) -> OrbitFrame.clientHandler.accept(frame));
+        registrar.playToServer(OrbitFrame.Request.TYPE, StreamCodec.unit(OrbitFrame.Request.INSTANCE), (request, context) -> {
+            if (!(context.player().level() instanceof ServerLevel level) || !isSpace(level)) return;
+            ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
+            if (container != null) context.reply(OrbitFrame.capture(container, system(level, container)));
+        });
     }
 
     private SolarSystem system(ServerLevel level, ServerSubLevelContainer container) {
@@ -126,13 +137,22 @@ public final class SableOrbits {
     @SubscribeEvent
     public void register(RegisterCommandsEvent event) {
         var view = Commands.literal("view");
+        var lagrange = Commands.literal("lagrange");
         for (Celestial type : Celestial.values()) {
             if (type.fragment()) continue;
-            view.then(Commands.literal(type.id()).executes(ctx -> viewBody(ctx.getSource(), type)));
+            var body = Commands.literal(type.id()).executes(ctx -> viewBody(ctx.getSource(), type));
+            if (type.primary == null && type != Celestial.SUN && !type.namedAsteroid()) {
+                lagrange.then(Commands.literal(type.id()).executes(ctx -> lagrange(ctx.getSource(), type, null)));
+                for (Lagrange point : Lagrange.values()) {
+                    body.then(Commands.literal(point.id()).executes(ctx -> lagrange(ctx.getSource(), type, point)));
+                }
+            }
+            view.then(body);
         }
         event.getDispatcher().register(Commands.literal("sableorbit")
                 .requires(source -> source.hasPermission(2))
                 .then(view)
+                .then(lagrange)
                 .then(Commands.literal("assemble")
                         .then(Commands.argument("from", BlockPosArgument.blockPos())
                                 .then(Commands.argument("to", BlockPosArgument.blockPos())
@@ -164,16 +184,51 @@ public final class SableOrbits {
         return info != null && info.tickets().stream().anyMatch(ticket -> ticket.type().equals(ORBIT));
     }
 
-    public static boolean isRing(ServerLevel level, BlockPos pos) {
-        if (!isSpace(level)) return false;
+    public static double fragmentMass(ServerLevel level, BlockPos pos, BlockState state) {
+        if (!isSpace(level)) return 0;
+        boolean ice = state.is(BlockTags.ICE);
+        if (!ice && !Fragments.isMaterial(state.getBlock())) return 0;
         var body = Sable.HELPER.getContaining(level, pos);
-        if (body == null) return false;
+        if (body == null) return 0;
         var info = SubLevelContainer.getContainer(level).getAllTickets().get(body.getUniqueId());
-        if (info == null) return false;
+        if (info == null) return 0;
         for (var ticket : info.tickets()) {
-            if (ticket.type().equals(ORBIT) && ticket.key().equals(SolarSystem.RING_ID)) return true;
+            if (!ticket.type().equals(ORBIT)) continue;
+            String key = (String) ticket.key();
+            if (ice && key.equals(SolarSystem.RING_ID)) return 0.005;
+            if (key.equals(SolarSystem.TROJAN_ID) && Fragments.isRock(state.getBlock())) return 0.005;
+            return Fragments.naturalMass(key, pos.subtract(body.getPlot().getCenterBlock()), state.getBlock());
         }
-        return false;
+        return 0;
+    }
+
+    private int lagrange(CommandSourceStack source, Celestial type, Lagrange view) throws CommandSyntaxException {
+        ServerLevel level = source.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, SPACE));
+        if (level == null) return fail(source, "Space is unavailable.");
+        ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
+        SolarSystem solar = system(level, container);
+        solar.generate(container);
+        var sun = solar.sun(container);
+        var planet = solar.find(container, type);
+        if (sun == null || planet == null) return fail(source, "Sun or planet unavailable.");
+        for (Lagrange point : Lagrange.values()) {
+            if (view != null && point != view) continue;
+            var state = point.locate(container.physicsSystem().getPipeline(), sun, planet, solar.member(planet));
+            if (state == null) return fail(source, "No orbital plane for this pair.");
+            Vector3d p = state.position();
+            Vector3d v = state.velocity();
+            say(source, String.format(Locale.ROOT, "sun/%s %s  %.2f %.2f %.2f  |  v %.6f %.6f %.6f blocks/s",
+                    type.id(), point, p.x, p.y, p.z, v.x, v.y, v.z));
+            if (view == null) continue;
+            var player = source.getPlayerOrException();
+            Vector3d radial = new Vector3d(p).sub(center(sun));
+            double yaw = Math.atan2(radial.x, -radial.z);
+            double distance = type == Celestial.JUPITER && point.angle != 0 ? 85 : 24;
+            player.teleportTo(level, p.x + distance * Math.sin(yaw), p.y + 12 - player.getEyeHeight(),
+                    p.z - distance * Math.cos(yaw), (float) Math.toDegrees(yaw),
+                    (float) Math.toDegrees(Math.atan2(12, distance)));
+        }
+        return 1;
     }
 
     private int viewBody(CommandSourceStack source, Celestial type) throws CommandSyntaxException {
@@ -193,7 +248,29 @@ public final class SableOrbits {
                 yaw = Math.atan2(light.x, -light.z) + Math.toRadians(25);
             }
             double distance = Math.max(24, entry.side() * (type == Celestial.SUN ? 10 : 7));
-            double pitch = Math.toRadians(type == Celestial.SUN ? 13 : 25);
+            if (type.namedAsteroid()) {
+                distance = type == Celestial.DIMORPHOS ? 8 : 14;
+                // Look across the long axis to reveal the neck or the binary separation.
+                Vector3f normal = entry.rotation().transformPositiveZ(new Vector3f());
+                yaw = Math.atan2(normal.x, -normal.z) + Math.toRadians(12);
+                if (type == Celestial.DIDYMOS) {
+                    var moon = solar.find(container, Celestial.DIMORPHOS);
+                    if (moon != null) {
+                        Vector3d delta = center(moon).sub(target);
+                        yaw = Math.atan2(delta.z, delta.x);
+                        if (delta.length() < 20) {
+                            target.fma(0.5, delta);
+                            distance = 12 + delta.length() * 0.5;
+                        }
+                    }
+                }
+            }
+            double pitch = Math.toRadians(switch (type) {
+                case SUN -> 13;
+                case VESTA -> -48;
+                case ARROKOTH, EROS -> 39;
+                default -> 25;
+            });
             double horizontal = distance * Math.cos(pitch);
             player.teleportTo(level, target.x + horizontal * Math.sin(yaw),
                     target.y + distance * Math.sin(pitch) - player.getEyeHeight(),
