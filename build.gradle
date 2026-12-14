@@ -1,0 +1,26 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.150'
+}
+group = mod_group_id
+version = mod_version
+base { archivesName = 'sable-orbits-neoforge-1.21.1' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+repositories {
+    mavenCentral()
+    maven { url 'https://maven.ryanhcode.dev/releases'; content { includeGroup 'dev.ryanhcode.sable'; includeGroup 'dev.ryanhcode.sable-companion' } }
+    maven { url 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
+}
+neoForge {
+    version = neo_version
+    runs {
+        server { server(); programArgument '--nogui'; jvmArgument '-Xmx2G' }
+        client { client() }
+    }
+    mods { sable_orbits { sourceSet sourceSets.main } }
+}
+dependencies {
+    implementation('maven.modrinth:T9PomCSv:fg9dTRz9') { transitive = false }
+    compileOnly('dev.ryanhcode.sable-companion:sable-companion-common-1.21.1:1.6.0') { transitive = false }
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }

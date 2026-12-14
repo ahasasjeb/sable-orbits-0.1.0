@@ -1,0 +1,30 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="sable_orbits"
+version="0.1.0"
+displayName="Sable Orbits"
+description='''A small Sable orbital physics playground with an independent block assembly command.'''
+
+[[dependencies.sable_orbits]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.228,21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.sable_orbits]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.sable_orbits]]
+modId="sable"
+type="required"
+versionRange="[2.0.6]"
+ordering="AFTER"
+side="BOTH"

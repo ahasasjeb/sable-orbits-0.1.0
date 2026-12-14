@@ -1,0 +1,17 @@
+Minecraft 1.21.1 / NeoForge 21.1.265 / Sable 2.0.6 / Corretto JDK 21
+Dedicated server, fresh loopback-only test world. Create and Create Aeronautics not installed.
+JAR SHA-256: 1b4810e12d5a35a1d8a7674dd64482aae0814d44baf40369a508bd6fa0ccedfb
+
+[04:17:56] [Server thread/INFO] [minecraft/DedicatedServer]: Done (6.930s)! For help, type "help"
+[04:18:00] [Server thread/INFO] [de.sa.SableOrbits/]: [sable_orbits] DEMO_START masses 8.00:2.00 | t=0.00s | turns=0.000 | separation 12.021..12.021 (start 12.021) | radii 0.000 / 0.000 | max COM drift 0.00000
+[04:18:06] [Server thread/INFO] [de.sa.SableOrbits/]: [sable_orbits] DEMO_ORBIT_COMPLETE masses 8.00:2.00 | t=6.60s | turns=1.003 | separation 11.882..12.166 (start 12.021) | radii 2.406 / 9.626 | max COM drift 0.00036
+[04:18:13] [Server thread/INFO] [de.sa.SableOrbits/]: [sable_orbits] DEMO_ORBIT_COMPLETE masses 8.00:2.00 | t=13.18s | turns=2.001 | separation 11.882..12.166 (start 12.021) | radii 2.408 / 9.632 | max COM drift 0.00080
+[04:18:13] [Server thread/INFO] [minecraft/MinecraftServer]: Marked chunk [8, 8] in sable_orbits:space to be force loaded
+[04:18:16] [Server thread/INFO] [minecraft/MinecraftServer]: Successfully filled 2 block(s)
+[04:18:16] [Server thread/INFO] [minecraft/MinecraftServer]: Assembled 2 blocks. UUID: 5fd1df84-abcd-4419-a65b-51f373709d25
+[04:18:16] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] ORBIT_SOURCE_CLEARED
+[04:18:16] [Server thread/INFO] [minecraft/MinecraftServer]: Changed the block at 132, 100, 128
+[04:18:17] [Server thread/INFO] [minecraft/MinecraftServer]: Changed the block at 134, 100, 128
+[04:18:17] [Server thread/INFO] [minecraft/MinecraftServer]: Select one face-connected structure with positive Sable mass.
+[04:18:17] [Server thread/INFO] [minecraft/MinecraftServer]: [Not Secure] [Server] ORBIT_REJECT_PRESERVED
+SUCCESS: two stable orbits, independent block assembly and clean shutdown.

@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Compile against a local NeoForge 21.1.265 server install and its Sable 2.0.6 JAR."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+project = Path(__file__).resolve().parents[1]
+runtime = Path(sys.argv[1]).resolve()
+jdk = Path(os.environ['JAVA_HOME']) / 'bin' if 'JAVA_HOME' in os.environ else None
+tool = lambda name: str(jdk / name) if jdk else name
+libs = runtime / 'libraries'
+neo = libs / 'net/neoforged/neoforge/21.1.265'
+mc = libs / 'net/minecraft/server/1.21.1-20240808.144430'
+sable = runtime / 'mods/sable-neoforge-1.21.1-2.0.6.jar'
+first = [neo/'neoforge-21.1.265-server.jar', mc/'server-1.21.1-20240808.144430-srg.jar',
+         neo/'neoforge-21.1.265-universal.jar', sable]
+for path in first:
+    if not path.is_file():
+        raise SystemExit(f'Missing server dependency: {path.name}')
+out = project/'build/libs/sable-orbits-neoforge-1.21.1-0.1.0.jar'
+out.parent.mkdir(parents=True,exist_ok=True)
+with TemporaryDirectory() as scratch, ZipFile(sable) as z:
+    scratch = Path(scratch)
+    nested = []
+    for name in z.namelist():
+        if name.startswith('META-INF/jarjar/') and name.endswith('.jar'):
+            f = scratch/Path(name).name
+            f.write_bytes(z.read(name))
+            nested.append(f)
+    rest = sorted(f for f in libs.rglob('*.jar') if not f.name.endswith(
+        ('-unpacked.jar','-slim.jar','-srg.jar','-extra.jar','-fatjar.jar')) and f.name != 'server-1.21.1.jar')
+    cp = os.pathsep.join(map(str, dict.fromkeys([*first,*nested,*rest])))
+    classes = scratch/'classes'
+    classes.mkdir()
+    subprocess.run([tool('javac'),'--release','21','-proc:none','-encoding','UTF-8','-cp',cp,'-d',str(classes),
+        *map(str, sorted((project/'src/main/java').rglob('*.java')))], check=True)
+    subprocess.run([tool('jar'),'--create','--file',str(out),'-C',str(classes),'.',
+        '-C',str(project/'src/main/resources'),'.','-C',str(project),'LICENSE'],check=True)
+print(out.name)
