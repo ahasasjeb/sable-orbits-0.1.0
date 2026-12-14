@@ -73,7 +73,7 @@ final class Gravity {
         }
         if (solar != null) {
             for (Node host : nodes) {
-                Celestial type = solar.member(host.body);
+                Celestial type = solar.typeOf(host.body);
                 if (type == null || type.localGravity(0) == 0) continue;
                 for (Node neighbor : nodes) {
                     double r2 = host.center.distanceSquared(neighbor.center);

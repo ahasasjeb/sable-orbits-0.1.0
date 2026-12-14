@@ -1,7 +1,0 @@
-{
-  "selector": "sable_orbits:photosphere",
-  "priority": 2000,
-  "properties": {
-    "sable:mass": 8
-  }
-}

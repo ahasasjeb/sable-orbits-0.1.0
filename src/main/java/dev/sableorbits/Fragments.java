@@ -167,7 +167,7 @@ final class Fragments {
 
     static {
         FIXED.forEach((type, pieces) -> {
-            FIXED_TICKETS.put(SolarSystem.SCALE + type.id(), type);
+            FIXED_TICKETS.put(SolarSystem.TICKET_PREFIX + type.id(), type);
             for (Piece piece : pieces) MATERIALS.add(piece.block);
         });
         for (int i = 0; i < VARIANTS; i++) {

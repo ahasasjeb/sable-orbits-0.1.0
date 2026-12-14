@@ -55,7 +55,7 @@ enum Lagrange {
             double x = (low + high) * 0.5;
             double dx = x - 1;
             double balance = (x - barycenter) * rate2
-                    - x * coefficient(r2 * x * x, sunMass, null)
+                    - x * coefficient(r2 * x * x, sunMass, Celestial.SUN)
                     - dx * coefficient(r2 * dx * dx, planetMass, host);
             if (balance > 0) high = x;
             else low = x;
@@ -64,7 +64,7 @@ enum Lagrange {
     }
 
     private static double coefficient(double r2, double mass, Celestial host) {
-        double gravity = OrbitMath.SOLAR_G + (host == null ? 0 : host.localGravity(r2));
+        double gravity = OrbitMath.SOLAR_G + host.localGravity(r2);
         return mass * OrbitMath.gravityFactor(r2, gravity);
     }
 }

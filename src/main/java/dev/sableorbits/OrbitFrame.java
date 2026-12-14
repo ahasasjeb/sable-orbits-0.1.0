@@ -15,7 +15,7 @@ import java.util.PriorityQueue;
 import java.util.function.Consumer;
 
 /** Physics state for the debug overlay. A null type denotes a player-built rigid body. */
-record OrbitFrame(boolean legacy, List<Body> bodies) implements CustomPacketPayload {
+record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
     private static final int MAX_STRUCTURES = 16;
     static final Type<OrbitFrame> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(SableOrbits.ID, "orbit_frame"));
     static final StreamCodec<RegistryFriendlyByteBuf, OrbitFrame> CODEC =
@@ -54,11 +54,10 @@ record OrbitFrame(boolean legacy, List<Body> bodies) implements CustomPacketPayl
             bodies.add(new Body(null, body.getMassTracker().getMass(), SableOrbits.center(body),
                     pipeline.getLinearVelocity(body, new Vector3d())));
         }
-        return new OrbitFrame(solar.legacy(), bodies);
+        return new OrbitFrame(bodies);
     }
 
     private void write(RegistryFriendlyByteBuf buf) {
-        buf.writeBoolean(legacy);
         buf.writeCollection(bodies, (out, body) -> {
             out.writeNullable(body.type, (buffer, type) -> buffer.writeEnum(type));
             out.writeDouble(body.mass);
@@ -72,7 +71,7 @@ record OrbitFrame(boolean legacy, List<Body> bodies) implements CustomPacketPayl
     }
 
     private static OrbitFrame read(RegistryFriendlyByteBuf buf) {
-        return new OrbitFrame(buf.readBoolean(), buf.readList(in -> new Body(
+        return new OrbitFrame(buf.readList(in -> new Body(
                 in.readNullable(buffer -> buffer.readEnum(Celestial.class)), in.readDouble(),
                 new Vector3d(in.readDouble(), in.readDouble(), in.readDouble()),
                 new Vector3d(in.readFloat(), in.readFloat(), in.readFloat()))));

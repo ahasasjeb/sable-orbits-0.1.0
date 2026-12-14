@@ -6,7 +6,6 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.sableorbits.OrbitMath.Elements;
 import dev.sableorbits.OrbitMath.State;
 import net.minecraft.core.BlockPos;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
@@ -30,26 +29,24 @@ import static dev.sableorbits.Celestial.*;
 import static dev.sableorbits.SableOrbits.ORBIT;
 
 final class SolarSystem {
-    static final String SCALE = "v2/";
-    private static final String ASTEROID_CATALOG = "sable_orbits:named_asteroids";
-    static final String RING_ID = SCALE + "ice";
-    static final String TROJAN_ID = SCALE + "trojan";
+    static final String TICKET_PREFIX = "v2/";
+    static final String RING_ID = TICKET_PREFIX + "ice";
+    static final String TROJAN_ID = TICKET_PREFIX + "trojan";
     private static final double RING_TILT = Math.toRadians(27);
     private static final int HEIGHT = 156;
     private final Map<UUID, Celestial> members = new LinkedHashMap<>();
     private final Map<UUID, Integration> integrated = new HashMap<>();
     private final Set<UUID> frozenViewers = new HashSet<>();
-    private boolean legacy;
-    private boolean catalogChecked;
 
     SolarSystem(ServerSubLevelContainer container) {
         container.getAllTickets().forEach((uuid, info) -> {
             for (var ticket : info.tickets()) {
                 if (!ticket.type().equals(ORBIT)) continue;
                 String key = (String) ticket.key();
-                boolean unscaled = !key.startsWith(SCALE);
-                legacy |= unscaled;
-                String name = unscaled ? key : key.substring(SCALE.length());
+                if (!key.startsWith(TICKET_PREFIX)) {
+                    throw new IllegalArgumentException("Unsupported orbit ticket: " + key);
+                }
+                String name = key.substring(TICKET_PREFIX.length());
                 members.put(uuid, Celestial.valueOf(name.toUpperCase(Locale.ROOT)));
             }
         });
@@ -75,22 +72,8 @@ final class SolarSystem {
         frozenViewers.clear();
     }
 
-    int side(Celestial type) {
-        if (legacy) return type.legacySide;
-        return type.fragment() ? 0 : type.side;
-    }
-
-    Celestial member(ServerSubLevel body) {
-        Celestial type = typeOf(body);
-        return legacy && type != DIDYMOS ? null : type;
-    }
-
     Celestial typeOf(ServerSubLevel body) {
         return members.get(body.getUniqueId());
-    }
-
-    boolean legacy() {
-        return legacy;
     }
 
     private record Integration(Vector3d position, Vector3d velocity, Vector3d remainder) {}
@@ -162,10 +145,7 @@ final class SolarSystem {
     private record Orbit(Celestial type, Elements elements) {}
 
     void generate(ServerSubLevelContainer container) {
-        if (exists()) {
-            if (!catalogChecked) upgradeAsteroids(container);
-            return;
-        }
+        if (exists()) return;
         List<Seed> system = new ArrayList<>();
         system.add(create(container, SUN));
         List<Orbit> orbits = new ArrayList<>();
@@ -195,8 +175,7 @@ final class SolarSystem {
             }
             innerMass = recenter(system);
         }
-        place(container, system, new Vector3d(0, HEIGHT, 0), new Vector3d());
-        markCatalog(system.getFirst().body);
+        place(container, system);
     }
 
     private State addFamily(ServerSubLevelContainer container, List<Seed> system, Orbit orbit, double innerMass) {
@@ -213,42 +192,16 @@ final class SolarSystem {
         return state;
     }
 
-    // Store the one-time generation marker with the Sun, since the asteroids
-    // themselves are mineable and may be completely gone on a later load.
-    private void markCatalog(ServerSubLevel sun) {
-        if (sun.getUserDataTag() == null) sun.setUserDataTag(new CompoundTag());
-        sun.getUserDataTag().putBoolean(ASTEROID_CATALOG, true);
-        catalogChecked = true;
-    }
-
-    private void upgradeAsteroids(ServerSubLevelContainer container) {
-        ServerSubLevel sun = sun(container);
-        if (sun == null) return;
-        if (sun.getUserDataTag() != null && sun.getUserDataTag().getBoolean(ASTEROID_CATALOG)) {
-            catalogChecked = true;
-            return;
-        }
-        // Only place the new families, using the existing Sun's position and drift.
-        List<Seed> additions = new ArrayList<>();
-        for (Celestial type : Celestial.values()) {
-            if (!type.namedAsteroid() || type.primary != null || members.containsValue(type)) continue;
-            addFamily(container, additions, new Orbit(type, type.orbit), sun.getMassTracker().getMass());
-        }
-        var pipeline = container.physicsSystem().getPipeline();
-        place(container, additions, SableOrbits.center(sun), pipeline.getLinearVelocity(sun, new Vector3d()));
-        markCatalog(sun);
-    }
-
-    private static void place(ServerSubLevelContainer container, List<Seed> system, Vector3d origin, Vector3d drift) {
+    private static void place(ServerSubLevelContainer container, List<Seed> system) {
         var pipeline = container.physicsSystem().getPipeline();
         for (Seed seed : system) {
             ServerSubLevel body = seed.body;
             Pose3d pose = body.logicalPose();
-            pose.position().set(seed.position).add(origin);
+            pose.position().set(seed.position).add(0, HEIGHT, 0);
             pose.rotationPoint().set(body.getMassTracker().getCenterOfMass());
             pose.orientation().set(seed.rotation);
             pipeline.teleport(body, pose.position(), pose.orientation());
-            pipeline.addLinearAndAngularVelocity(body, seed.velocity.add(drift), seed.spin);
+            pipeline.addLinearAndAngularVelocity(body, seed.velocity, seed.spin);
             body.updateLastPose();
             body.updateBoundingBox();
             body.forceUpdateGlobalBounds();
@@ -337,9 +290,9 @@ final class SolarSystem {
         pose.position().set(0, HEIGHT, 0);
         ServerSubLevel body = (ServerSubLevel) container.allocateNewSubLevel(pose);
         body.setName(type.id());
-        container.addForceLoadTicket(body, ORBIT, SCALE + type.id());
+        container.addForceLoadTicket(body, ORBIT, TICKET_PREFIX + type.id());
         members.put(body.getUniqueId(), type);
-        if (type.fragment() || type.namedAsteroid()) {
+        if (type.side == 0) {
             var plot = body.getPlot();
             plot.newEmptyChunk(plot.getCenterChunk());
             for (var piece : Fragments.shape(type, body.getUniqueId())) {
@@ -381,9 +334,8 @@ final class SolarSystem {
         members.forEach((id, type) -> {
             if (!(container.getSubLevel(id) instanceof ServerSubLevel body) || body.isRemoved()) return;
             Pose3d pose = body.logicalPose();
-            int size = side(type);
             long pieces = 0;
-            if (size == 0) {
+            if (type.side == 0) {
                 BlockPos anchor = body.getPlot().getCenterBlock();
                 var shape = Fragments.shape(type, id);
                 for (int i = 0; i < shape.size(); i++) {
@@ -391,8 +343,8 @@ final class SolarSystem {
                     if (body.getLevel().getBlockState(anchor.offset(piece.offset())).is(piece.block())) pieces |= 1L << i;
                 }
             }
-            entries.add(new SystemSnapshot.Entry(id, type, Celestial.center(body, pose, Math.max(1, size)),
-                    new Quaternionf(pose.orientation()), size, pieces));
+            entries.add(new SystemSnapshot.Entry(id, type, Celestial.center(body, pose, Math.max(1, type.side)),
+                    new Quaternionf(pose.orientation()), pieces));
         });
         return new SystemSnapshot(entries);
     }

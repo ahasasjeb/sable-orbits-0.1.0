@@ -3,11 +3,10 @@ package dev.sableorbits;
 import org.joml.Vector3d;
 
 /** The softened two-body law shared by the simulation and orbit initialization. */
-public final class OrbitMath {
+final class OrbitMath {
     static final double G = 160.0;
-    // Relative to the original 250-block/AU simulation. At 20 TPS a second now
-    // advances about one orbital hour. Scaling G by rate² preserves orbit shapes.
-    public static final double ORBIT_RATE = 1.0 / 36.0;
+    // At 20 TPS a second advances about one orbital hour at 250 blocks per AU.
+    private static final double ORBIT_RATE = 1.0 / 36.0;
     static final double SOLAR_G = 0.02 * ORBIT_RATE * ORBIT_RATE;
     static final double SOFTENING = 1.0;
     static final double MAX_PAIR_ACCELERATION = 100.0;

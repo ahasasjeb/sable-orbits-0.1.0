@@ -18,9 +18,9 @@ record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload {
     static final StreamCodec<RegistryFriendlyByteBuf, SystemSnapshot> CODEC =
             StreamCodec.ofMember(SystemSnapshot::write, SystemSnapshot::read);
 
-    record Entry(UUID id, Celestial type, Vector3d center, Quaternionf rotation, int side, long pieces) {
+    record Entry(UUID id, Celestial type, Vector3d center, Quaternionf rotation, long pieces) {
         boolean vanilla() {
-            return side == 0;
+            return type.side == 0;
         }
     }
 
@@ -32,7 +32,6 @@ record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload {
             out.writeDouble(entry.center.y);
             out.writeDouble(entry.center.z);
             out.writeQuaternion(entry.rotation);
-            out.writeByte(entry.side);
             if (entry.vanilla()) out.writeLong(entry.pieces);
         });
     }
@@ -43,8 +42,7 @@ record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload {
             Celestial type = in.readEnum(Celestial.class);
             Vector3d center = new Vector3d(in.readDouble(), in.readDouble(), in.readDouble());
             Quaternionf rotation = in.readQuaternion();
-            int side = in.readUnsignedByte();
-            return new Entry(id, type, center, rotation, side, side == 0 ? in.readLong() : 0);
+            return new Entry(id, type, center, rotation, type.side == 0 ? in.readLong() : 0);
         }));
     }
 

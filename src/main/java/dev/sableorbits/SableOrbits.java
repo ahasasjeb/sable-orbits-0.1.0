@@ -65,7 +65,6 @@ public final class SableOrbits {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(ID);
     static final DeferredBlock<SurfaceBlock> STAR_SHELL = BLOCKS.register("star_shell", () -> new SurfaceBlock(15));
     static final DeferredBlock<SurfaceBlock> MANTLE = BLOCKS.register("mantle", () -> new SurfaceBlock(0));
-    static final DeferredBlock<SurfaceBlock> PHOTOSPHERE = BLOCKS.register("photosphere", () -> new SurfaceBlock(15));
     static final DeferredBlock<SurfaceBlock> CRUST = BLOCKS.register("crust", () -> new SurfaceBlock(0));
     static final DeferredBlock<SurfaceBlock> DEBRIS = BLOCKS.register("debris", () -> new SurfaceBlock(0));
     private static final DeferredBlock<SunlightBlock> SUNLIGHT = BLOCKS.register("sunlight", SunlightBlock::new);
@@ -94,7 +93,7 @@ public final class SableOrbits {
     }
 
     private void registerPackets(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("5");
+        var registrar = event.registrar("6");
         registrar.playToClient(SystemSnapshot.TYPE, SystemSnapshot.CODEC,
                 (snapshot, context) -> SystemSnapshot.clientHandler.accept(snapshot));
         registrar.playToClient(OrbitFrame.TYPE, OrbitFrame.CODEC,
@@ -128,7 +127,7 @@ public final class SableOrbits {
         }
         solar.resume();
         if (level.getGameTime() % 4 != 0 && !level.tickRateManager().isFrozen()) return;
-        SUNLIGHT.get().update(level, solar.sun(container), solar.side(Celestial.SUN));
+        SUNLIGHT.get().update(level, solar.sun(container), Celestial.SUN.side);
         if (!level.players().isEmpty()) {
             PacketDistributor.sendToPlayersInDimension(level, solar.snapshot(container));
         }
@@ -179,11 +178,6 @@ public final class SableOrbits {
         return level.dimension().location().equals(SPACE);
     }
 
-    public static boolean isCelestial(ServerLevel level, UUID id) {
-        var info = SubLevelContainer.getContainer(level).getAllTickets().get(id);
-        return info != null && info.tickets().stream().anyMatch(ticket -> ticket.type().equals(ORBIT));
-    }
-
     public static double fragmentMass(ServerLevel level, BlockPos pos, BlockState state) {
         if (!isSpace(level)) return 0;
         boolean ice = state.is(BlockTags.ICE);
@@ -213,7 +207,7 @@ public final class SableOrbits {
         if (sun == null || planet == null) return fail(source, "Sun or planet unavailable.");
         for (Lagrange point : Lagrange.values()) {
             if (view != null && point != view) continue;
-            var state = point.locate(container.physicsSystem().getPipeline(), sun, planet, solar.member(planet));
+            var state = point.locate(container.physicsSystem().getPipeline(), sun, planet, type);
             if (state == null) return fail(source, "No orbital plane for this pair.");
             Vector3d p = state.position();
             Vector3d v = state.velocity();
@@ -244,10 +238,10 @@ public final class SableOrbits {
             Vector3d target = entry.center();
             double yaw = 0;
             if (type != Celestial.SUN && sun != null) {
-                Vector3d light = Celestial.center(sun, sun.logicalPose(), solar.side(Celestial.SUN)).sub(target);
+                Vector3d light = Celestial.center(sun, sun.logicalPose(), Celestial.SUN.side).sub(target);
                 yaw = Math.atan2(light.x, -light.z) + Math.toRadians(25);
             }
-            double distance = Math.max(24, entry.side() * (type == Celestial.SUN ? 10 : 7));
+            double distance = Math.max(24, type.side * (type == Celestial.SUN ? 10 : 7));
             if (type.namedAsteroid()) {
                 distance = type == Celestial.DIMORPHOS ? 8 : 14;
                 // Look across the long axis to reveal the neck or the binary separation.

@@ -24,10 +24,9 @@ final class OrbitPrediction {
         int lastStep = STEPS;
         int stride = 4;
 
-        Particle(OrbitFrame.Body body, boolean legacy) {
+        Particle(OrbitFrame.Body body) {
             type = body.type();
-            boolean localGravity = !legacy || type == Celestial.DIDYMOS;
-            gravitySource = localGravity && type != null && type.localGravity(0) > 0 ? type : null;
+            gravitySource = type != null && type.localGravity(0) > 0 ? type : null;
             mass = body.mass();
             position = new Vector3d(body.position());
             velocity = new Vector3d(body.velocity());
@@ -64,7 +63,7 @@ final class OrbitPrediction {
         List<Particle> particles = new ArrayList<>();
         for (var body : frame.bodies()) {
             if (!body.position().isFinite() || !body.velocity().isFinite()) continue;
-            Particle particle = new Particle(body, frame.legacy());
+            Particle particle = new Particle(body);
             particles.add(particle);
             if (body.type() != null && !body.type().fragment()) named.put(body.type(), particle);
         }

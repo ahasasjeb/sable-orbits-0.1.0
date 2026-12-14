@@ -176,13 +176,13 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
             if (target.vanilla()) return null; // Sable renders the live, editable block mesh.
             if (level.tickRateManager().isFrozen()) return target;
             var pose = body.renderPose(partial);
-            return new Entry(target.id(), target.type(), Celestial.center(body, pose, target.side()),
-                    new Quaternionf(pose.orientation()), target.side(), 0);
+            return new Entry(target.id(), target.type(), Celestial.center(body, pose, target.type().side),
+                    new Quaternionf(pose.orientation()), 0);
         }
         Entry from = previous.get(target.id());
         if (from == null || level.tickRateManager().isFrozen()) return target;
         return new Entry(target.id(), target.type(), from.center().lerp(target.center(), alpha, new Vector3d()),
-                from.rotation().slerp(target.rotation(), alpha, new Quaternionf()), target.side(), target.pieces());
+                from.rotation().slerp(target.rotation(), alpha, new Quaternionf()), target.pieces());
     }
 
     private static void drawSystem(ClientLevel level, float partial, Matrix4f view, Camera camera) {
@@ -201,7 +201,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         BufferBuilder mesh = quads(DefaultVertexFormat.POSITION_TEX_COLOR);
         for (Entry entry : bodies) {
             if (entry.vanilla()) continue;
-            Matrix4f transform = relative(view, eye, entry.center()).rotate(entry.rotation()).scale(entry.side() / 2f);
+            Matrix4f transform = relative(view, eye, entry.center()).rotate(entry.rotation()).scale(entry.type().side / 2f);
             Vector3f light = null;
             if (sun != null && entry.type() != SUN) {
                 Vector3d direction = sun.sub(entry.center(), new Vector3d());
@@ -228,7 +228,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         for (Entry entry : bodies) {
             if (entry.type() == SUN || entry.type() == EARTH) {
                 Matrix4f transform = relative(view, eye, entry.center()).rotate(camera.rotation());
-                halo(glow, transform, entry.type(), entry.side());
+                halo(glow, transform, entry.type(), entry.type().side);
             }
         }
         var data = glow.build();
