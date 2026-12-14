@@ -1,0 +1,7 @@
+{
+  "selector": "sable_orbits:mantle",
+  "priority": 2000,
+  "properties": {
+    "sable:mass": 1.25
+  }
+}

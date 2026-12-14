@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile against a local NeoForge 21.1.265 server install and its Sable 2.0.6 JAR."""
+"""Build the dedicated-server JAR. Use Gradle for the universal JAR with client rendering."""
 import os
 from pathlib import Path
 import subprocess
@@ -36,7 +36,7 @@ with TemporaryDirectory() as scratch, ZipFile(sable) as z:
     classes = scratch/'classes'
     classes.mkdir()
     subprocess.run([tool('javac'),'--release','21','-proc:none','-encoding','UTF-8','-cp',cp,'-d',str(classes),
-        *map(str, sorted((project/'src/main/java').rglob('*.java')))], check=True)
+        *(str(f) for f in sorted((project/'src/main/java').rglob('*.java')) if f.name != 'SpaceRenderer.java')], check=True)
     subprocess.run([tool('jar'),'--create','--file',str(out),'-C',str(classes),'.',
         '-C',str(project/'src/main/resources'),'.','-C',str(project),'LICENSE'],check=True)
 print(out.name)

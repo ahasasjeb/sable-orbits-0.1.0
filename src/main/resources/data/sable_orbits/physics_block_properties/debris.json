@@ -1,0 +1,7 @@
+{
+  "selector": "sable_orbits:debris",
+  "priority": 2000,
+  "properties": {
+    "sable:mass": 0.01
+  }
+}

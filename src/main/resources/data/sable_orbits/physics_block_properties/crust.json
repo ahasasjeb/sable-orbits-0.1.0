@@ -1,0 +1,7 @@
+{
+  "selector": "sable_orbits:crust",
+  "priority": 2000,
+  "properties": {
+    "sable:mass": 0.1
+  }
+}

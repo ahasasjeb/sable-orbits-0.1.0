@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.sableorbits.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["OrbitStorageMixin", "RingMassMixin", "SpaceChunkMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

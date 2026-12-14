@@ -2,10 +2,11 @@ package dev.sableorbits;
 
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
+import com.mojang.serialization.Codec;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
-import dev.ryanhcode.sable.api.physics.PhysicsPipeline;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -20,18 +21,26 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Unit;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredRegister;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.slf4j.Logger;
@@ -49,15 +58,27 @@ import java.util.WeakHashMap;
 @Mod(SableOrbits.ID)
 public final class SableOrbits {
     public static final String ID = "sable_orbits";
-    private static final ResourceLocation SPACE = ResourceLocation.fromNamespaceAndPath(ID, "space");
+    static final ResourceLocation SPACE = ResourceLocation.fromNamespaceAndPath(ID, "space");
+    private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(ID);
+    static final DeferredBlock<SurfaceBlock> STAR_SHELL = BLOCKS.register("star_shell", () -> new SurfaceBlock(15));
+    static final DeferredBlock<SurfaceBlock> MANTLE = BLOCKS.register("mantle", () -> new SurfaceBlock(0));
+    static final DeferredBlock<SurfaceBlock> PHOTOSPHERE = BLOCKS.register("photosphere", () -> new SurfaceBlock(15));
+    static final DeferredBlock<SurfaceBlock> CRUST = BLOCKS.register("crust", () -> new SurfaceBlock(0));
+    static final DeferredBlock<SurfaceBlock> DEBRIS = BLOCKS.register("debris", () -> new SurfaceBlock(0));
+    private static final DeferredBlock<SunlightBlock> SUNLIGHT = BLOCKS.register("sunlight", SunlightBlock::new);
+    static final SubLevelLoadingTicketType<String> ORBIT = SubLevelLoadingTicketType.create(
+            ResourceLocation.fromNamespaceAndPath(ID, "orbit"), Codec.STRING);
     private static final Logger LOG = LogUtils.getLogger();
     private static final Vector3dc ZERO = new Vector3d();
     private static final int MAX_VOLUME = 4096;
     private final SubLevelLoadingTicketType<Unit> pin =
             SubLevelLoadingTicketType.create(ResourceLocation.fromNamespaceAndPath(ID, "pin"), Unit.CODEC);
     private final Map<ServerLevel, Demo> demos = new WeakHashMap<>();
+    private final Map<ServerLevel, SolarSystem> systems = new WeakHashMap<>();
 
-    public SableOrbits() {
+    public SableOrbits(IEventBus modBus) {
+        BLOCKS.register(modBus);
+        modBus.addListener(this::registerPackets);
         NeoForge.EVENT_BUS.register(this);
         SableEventPlatform.INSTANCE.onPhysicsTick(this::beforeStep);
         SableEventPlatform.INSTANCE.onPostPhysicsTick(this::afterStep);
@@ -66,12 +87,52 @@ public final class SableOrbits {
     @SubscribeEvent
     public void stopped(ServerStoppedEvent ignored) {
         demos.clear();
+        systems.clear();
+    }
+
+    private void registerPackets(RegisterPayloadHandlersEvent event) {
+        event.registrar("2").playToClient(SystemSnapshot.TYPE, SystemSnapshot.CODEC,
+                (snapshot, context) -> SystemSnapshot.clientHandler.accept(snapshot));
+    }
+
+    private SolarSystem system(ServerLevel level, ServerSubLevelContainer container) {
+        return systems.computeIfAbsent(level, ignored -> new SolarSystem(container));
+    }
+
+    @SubscribeEvent
+    public void tick(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level) || !isSpace(level)) return;
+        ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container == null) return;
+        SolarSystem solar = system(level, container);
+        if (!level.players().isEmpty()) solar.generate(container);
+        if (!solar.exists()) return;
+        if (!level.tickRateManager().runsNormally()) {
+            // Sable suspends the entire container during /tick freeze, including
+            // tracking. Players can still fly and teleport between distant plots.
+            for (ServerSubLevel body : container.getAllSubLevels()) body.updateLastPose();
+            container.trackingSystem().tick(container);
+            solar.syncFrozen(level, container);
+            return;
+        }
+        solar.resume();
+        if (level.getGameTime() % 4 != 0 && !level.tickRateManager().isFrozen()) return;
+        SUNLIGHT.get().update(level, solar.sun(container), solar.side(Celestial.SUN));
+        if (!level.players().isEmpty()) {
+            PacketDistributor.sendToPlayersInDimension(level, solar.snapshot(container));
+        }
     }
 
     @SubscribeEvent
     public void register(RegisterCommandsEvent event) {
+        var view = Commands.literal("view");
+        for (Celestial type : Celestial.values()) {
+            if (type.fragment()) continue;
+            view.then(Commands.literal(type.id()).executes(ctx -> viewBody(ctx.getSource(), type)));
+        }
         event.getDispatcher().register(Commands.literal("sableorbit")
                 .requires(source -> source.hasPermission(2))
+                .then(view)
                 .then(Commands.literal("assemble")
                         .then(Commands.argument("from", BlockPosArgument.blockPos())
                                 .then(Commands.argument("to", BlockPosArgument.blockPos())
@@ -79,6 +140,7 @@ public final class SableOrbits {
                                                 BlockPosArgument.getBlockPos(ctx, "to"))))))
                 .then(Commands.literal("demo").executes(ctx -> demo(ctx.getSource())))
                 .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
+                .then(Commands.literal("system").executes(ctx -> showSystem(ctx.getSource())))
                 .then(Commands.literal("pin").then(Commands.argument("id", StringArgumentType.word())
                         .executes(ctx -> pin(ctx.getSource(), StringArgumentType.getString(ctx, "id"), true))))
                 .then(Commands.literal("unpin").then(Commands.argument("id", StringArgumentType.word())
@@ -93,8 +155,67 @@ public final class SableOrbits {
                                                                 DoubleArgumentType.getDouble(ctx, "vz"))))))))));
     }
 
-    private static boolean isSpace(ServerLevel level) {
+    public static boolean isSpace(ServerLevel level) {
         return level.dimension().location().equals(SPACE);
+    }
+
+    public static boolean isCelestial(ServerLevel level, UUID id) {
+        var info = SubLevelContainer.getContainer(level).getAllTickets().get(id);
+        return info != null && info.tickets().stream().anyMatch(ticket -> ticket.type().equals(ORBIT));
+    }
+
+    public static boolean isRing(ServerLevel level, BlockPos pos) {
+        if (!isSpace(level)) return false;
+        var body = Sable.HELPER.getContaining(level, pos);
+        if (body == null) return false;
+        var info = SubLevelContainer.getContainer(level).getAllTickets().get(body.getUniqueId());
+        if (info == null) return false;
+        for (var ticket : info.tickets()) {
+            if (ticket.type().equals(ORBIT) && ticket.key().equals(SolarSystem.RING_ID)) return true;
+        }
+        return false;
+    }
+
+    private int viewBody(CommandSourceStack source, Celestial type) throws CommandSyntaxException {
+        var player = source.getPlayerOrException();
+        ServerLevel level = source.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, SPACE));
+        if (level == null) return fail(source, "Space is unavailable.");
+        ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
+        SolarSystem solar = system(level, container);
+        solar.generate(container);
+        var sun = solar.sun(container);
+        for (var entry : solar.snapshot(container).entries()) {
+            if (entry.type() != type) continue;
+            Vector3d target = entry.center();
+            double yaw = 0;
+            if (type != Celestial.SUN && sun != null) {
+                Vector3d light = Celestial.center(sun, sun.logicalPose(), solar.side(Celestial.SUN)).sub(target);
+                yaw = Math.atan2(light.x, -light.z) + Math.toRadians(25);
+            }
+            double distance = Math.max(24, entry.side() * (type == Celestial.SUN ? 10 : 7));
+            double pitch = Math.toRadians(type == Celestial.SUN ? 13 : 25);
+            double horizontal = distance * Math.cos(pitch);
+            player.teleportTo(level, target.x + horizontal * Math.sin(yaw),
+                    target.y + distance * Math.sin(pitch) - player.getEyeHeight(),
+                    target.z - horizontal * Math.cos(yaw), (float) Math.toDegrees(yaw), (float) Math.toDegrees(pitch));
+            return 1;
+        }
+        return fail(source, "Body unavailable: " + type.id());
+    }
+
+    private int showSystem(CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        if (!isSpace(level)) return fail(source, "Run system in sable_orbits:space.");
+        ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
+        SolarSystem solar = system(level, container);
+        solar.generate(container);
+        var entries = solar.snapshot(container).entries();
+        for (var entry : entries) {
+            if (entry.type().fragment()) continue;
+            Vector3d p = entry.center();
+            say(source, String.format(Locale.ROOT, "%s  %.1f %.1f %.1f  %s", entry.type().id(), p.x, p.y, p.z, entry.id()));
+        }
+        return say(source, entries.size() + " orbital bodies loaded.");
     }
 
     private static int fail(CommandSourceStack source, String reason) {
@@ -124,7 +245,7 @@ public final class SableOrbits {
             if (!level.hasChunkAt(p) || Sable.HELPER.isInPlotGrid(level, p.getX() >> 4, p.getZ() >> 4))
                 return fail(source, "Selection contains unloaded chunks or Sable's internal plot storage.");
             BlockState state = level.getBlockState(p);
-            if (state.isAir()) continue;
+            if (state.isAir() || state.is(SUNLIGHT.get())) continue;
             if (state.hasBlockEntity())
                 return fail(source, "This prototype does not move block entities: " + p.toShortString());
             if (state.getDestroySpeed(level, p) < 0 || !state.getFluidState().isEmpty()
@@ -237,56 +358,40 @@ public final class SableOrbits {
         handle.addLinearAndAngularVelocity(target.sub(current), ZERO);
     }
 
-    private static Vector3d center(ServerSubLevel body) {
+    static Vector3d center(ServerSubLevel body) {
         return body.logicalPose().transformPosition(new Vector3d(body.getMassTracker().getCenterOfMass()));
     }
 
-    private record Body(ServerSubLevel rigid, double mass, Vector3d center, Vector3d impulse) {}
-
     private void beforeStep(SubLevelPhysicsSystem system, double dt) {
         ServerLevel level = system.getLevel();
-        if (!isSpace(level)) return;
+        if (!isSpace(level) || !level.tickRateManager().runsNormally()) return;
         ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
         if (container == null) return;
         Demo demo = demos.get(level);
         if (demo != null && !demo.started) demo.start(container, system);
         if (container.getAllSubLevels().size() < 2) return;
 
-        List<Body> bodies = new ArrayList<>();
-        for (ServerSubLevel rigid : container.getAllSubLevels()) {
-            if (rigid.isRemoved() || rigid.getMassTracker().isInvalid()) continue;
-            double mass = rigid.getMassTracker().getMass();
-            Vector3d center = center(rigid);
-            if (Double.isFinite(mass) && center.isFinite()) bodies.add(new Body(rigid, mass, center, new Vector3d()));
-        }
-        Vector3d delta = new Vector3d();
-        for (int i = 0; i < bodies.size(); i++) {
-            Body a = bodies.get(i);
-            for (int j = i + 1; j < bodies.size(); j++) {
-                Body b = bodies.get(j);
-                b.center.sub(a.center, delta);
-                double r2 = delta.lengthSquared();
-                if (r2 < 1e-12 || !Double.isFinite(r2)) continue;
-                delta.mul(OrbitMath.impulseFactor(r2, a.mass, b.mass, dt));
-                a.impulse.add(delta);
-                b.impulse.sub(delta);
+        SolarSystem family = system(level, container);
+        boolean solar = family.exists();
+        new Gravity(dt, solar ? OrbitMath.SOLAR_G : OrbitMath.G).step(container.getAllSubLevels(), system.getPipeline(), family);
+        if (solar && demo != null && demo.started && !demo.lost) {
+            ServerSubLevel a = Demo.loaded(container, demo.heavy);
+            ServerSubLevel b = Demo.loaded(container, demo.light);
+            if (a != null && b != null) {
+                new Gravity(dt, OrbitMath.G - OrbitMath.SOLAR_G).step(List.of(a, b), system.getPipeline(), null);
             }
-        }
-        PhysicsPipeline pipeline = system.getPipeline();
-        for (Body b : bodies) {
-            if (!b.impulse.isFinite() || b.impulse.lengthSquared() < 1e-20) continue;
-            b.rigid.logicalPose().transformNormalInverse(b.impulse);
-            pipeline.applyLinearAndAngularImpulse(b.rigid, b.impulse, ZERO, true);
         }
     }
 
     private void afterStep(SubLevelPhysicsSystem system, double dt) {
         ServerLevel level = system.getLevel();
-        if (!isSpace(level)) return;
+        if (!isSpace(level) || !level.tickRateManager().runsNormally()) return;
+        ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container == null) return;
+        system(level, container).correctRounding(container, dt);
         Demo demo = demos.get(level);
         if (demo == null || !demo.started || demo.lost) return;
-        ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
-        if (container != null) demo.sample(container, dt);
+        demo.sample(container, dt);
     }
 
     private static final class Demo {
@@ -314,7 +419,7 @@ public final class SableOrbits {
             prevAngle = Math.atan2(relative.z, relative.x);
             initialBarycenter = pa.mul(mA, new Vector3d()).fma(mB,pb).div(mA+mB);
             Vector3d tangent = relative.cross(new Vector3d(0,1,0),new Vector3d())
-                    .normalize(OrbitMath.circularRelativeSpeed(relative.lengthSquared(),mA,mB));
+                    .normalize(OrbitMath.circularRelativeSpeed(relative.lengthSquared(),mA,mB,OrbitMath.G));
             setVelocity(system.getPhysicsHandle(a), tangent.mul(-mB/(mA+mB),new Vector3d()));
             setVelocity(system.getPhysicsHandle(b), tangent.mul( mA/(mA+mB),new Vector3d()));
             started = true;

@@ -6,7 +6,10 @@ license="MIT"
 modId="sable_orbits"
 version="0.1.0"
 displayName="Sable Orbits"
-description='''A small Sable orbital physics playground with an independent block assembly command.'''
+description='''A dynamic solar system built with Sable rigid bodies.'''
+
+[[mixins]]
+config="sable_orbits.mixins.json"
 
 [[dependencies.sable_orbits]]
 modId="neoforge"
