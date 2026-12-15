@@ -1,0 +1,8 @@
+{
+  "parent": "sable_orbits:block/thruster_body",
+  "textures": {
+    "casing": "create:block/copper_casing",
+    "trim": "create:block/brass_block",
+    "hot": "minecraft:block/shroomlight"
+  }
+}

@@ -1,0 +1,286 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "#casing",
+    "dark": "minecraft:block/polished_blackstone",
+    "rim": "minecraft:block/netherite_block",
+    "steel": "create:block/industrial_iron_block"
+  },
+  "elements": [
+    {
+      "name": "pressure vessel", "from": [0, 0, 6], "to": [16, 16, 12],
+      "faces": {
+        "north": { "texture": "#casing" },
+        "south": { "texture": "#casing" },
+        "west": { "texture": "#casing" },
+        "east": { "texture": "#casing" },
+        "up": { "texture": "#casing" },
+        "down": { "texture": "#casing" }
+      }
+    },
+    {
+      "name": "backplate", "from": [1, 1, 12], "to": [15, 15, 13],
+      "faces": {
+        "north": { "texture": "#steel" },
+        "south": { "texture": "#steel" },
+        "west": { "texture": "#steel" },
+        "east": { "texture": "#steel" },
+        "up": { "texture": "#steel" },
+        "down": { "texture": "#steel" }
+      }
+    },
+    {
+      "name": "bearing ring", "from": [4, 4, 13], "to": [12, 12, 14],
+      "faces": {
+        "north": { "texture": "#trim" },
+        "south": { "texture": "#trim" },
+        "west": { "texture": "#trim" },
+        "east": { "texture": "#trim" },
+        "up": { "texture": "#trim" },
+        "down": { "texture": "#trim" }
+      }
+    },
+    {
+      "name": "shaft collar", "from": [5, 5, 14], "to": [11, 11, 14.5],
+      "faces": {
+        "north": { "texture": "#dark" },
+        "south": { "texture": "#dark" },
+        "west": { "texture": "#dark" },
+        "east": { "texture": "#dark" },
+        "up": { "texture": "#dark" },
+        "down": { "texture": "#dark" }
+      }
+    },
+    {
+      "name": "thermal band", "from": [1, 1, 5], "to": [15, 15, 6],
+      "faces": {
+        "north": { "texture": "#trim" },
+        "south": { "texture": "#trim" },
+        "west": { "texture": "#trim" },
+        "east": { "texture": "#trim" },
+        "up": { "texture": "#trim" },
+        "down": { "texture": "#trim" }
+      }
+    },
+    {
+      "name": "combustion chamber", "from": [2, 2, 2], "to": [14, 14, 5],
+      "faces": {
+        "north": { "texture": "#steel" },
+        "south": { "texture": "#steel" },
+        "west": { "texture": "#steel" },
+        "east": { "texture": "#steel" },
+        "up": { "texture": "#steel" },
+        "down": { "texture": "#steel" }
+      }
+    },
+    {
+      "name": "throat", "from": [3, 3, 1.75], "to": [13, 13, 2],
+      "faces": {
+        "north": { "texture": "#dark" },
+        "south": { "texture": "#dark" },
+        "west": { "texture": "#dark" },
+        "east": { "texture": "#dark" },
+        "up": { "texture": "#dark" },
+        "down": { "texture": "#dark" }
+      }
+    },
+    {
+      "name": "injector", "from": [5, 5, 1.5], "to": [11, 11, 1.75],
+      "faces": {
+        "north": { "texture": "#hot" },
+        "south": { "texture": "#hot" },
+        "west": { "texture": "#hot" },
+        "east": { "texture": "#hot" },
+        "up": { "texture": "#hot" },
+        "down": { "texture": "#hot" }
+      }
+    },
+    {
+      "name": "core", "from": [6, 6, 1.25], "to": [10, 10, 1.5],
+      "faces": {
+        "north": { "texture": "#dark" },
+        "south": { "texture": "#dark" },
+        "west": { "texture": "#dark" },
+        "east": { "texture": "#dark" },
+        "up": { "texture": "#dark" },
+        "down": { "texture": "#dark" }
+      }
+    },
+    {
+      "name": "upper lip", "from": [4, 12, 0], "to": [12, 14, 2],
+      "faces": {
+        "north": { "texture": "#rim" },
+        "south": { "texture": "#rim" },
+        "west": { "texture": "#rim" },
+        "east": { "texture": "#rim" },
+        "up": { "texture": "#rim" },
+        "down": { "texture": "#rim" }
+      }
+    },
+    {
+      "name": "lower lip", "from": [4, 2, 0], "to": [12, 4, 2],
+      "faces": {
+        "north": { "texture": "#rim" },
+        "south": { "texture": "#rim" },
+        "west": { "texture": "#rim" },
+        "east": { "texture": "#rim" },
+        "up": { "texture": "#rim" },
+        "down": { "texture": "#rim" }
+      }
+    },
+    {
+      "name": "left lip", "from": [2, 4, 0], "to": [4, 12, 2],
+      "faces": {
+        "north": { "texture": "#rim" },
+        "south": { "texture": "#rim" },
+        "west": { "texture": "#rim" },
+        "east": { "texture": "#rim" },
+        "up": { "texture": "#rim" },
+        "down": { "texture": "#rim" }
+      }
+    },
+    {
+      "name": "right lip", "from": [12, 4, 0], "to": [14, 12, 2],
+      "faces": {
+        "north": { "texture": "#rim" },
+        "south": { "texture": "#rim" },
+        "west": { "texture": "#rim" },
+        "east": { "texture": "#rim" },
+        "up": { "texture": "#rim" },
+        "down": { "texture": "#rim" }
+      }
+    },
+    {
+      "name": "corner brace", "from": [3, 3, 0.25], "to": [5, 5, 2],
+      "faces": {
+        "north": { "texture": "#trim" },
+        "south": { "texture": "#trim" },
+        "west": { "texture": "#trim" },
+        "east": { "texture": "#trim" },
+        "up": { "texture": "#trim" },
+        "down": { "texture": "#trim" }
+      }
+    },
+    {
+      "name": "corner brace", "from": [3, 11, 0.25], "to": [5, 13, 2],
+      "faces": {
+        "north": { "texture": "#trim" },
+        "south": { "texture": "#trim" },
+        "west": { "texture": "#trim" },
+        "east": { "texture": "#trim" },
+        "up": { "texture": "#trim" },
+        "down": { "texture": "#trim" }
+      }
+    },
+    {
+      "name": "corner brace", "from": [11, 3, 0.25], "to": [13, 5, 2],
+      "faces": {
+        "north": { "texture": "#trim" },
+        "south": { "texture": "#trim" },
+        "west": { "texture": "#trim" },
+        "east": { "texture": "#trim" },
+        "up": { "texture": "#trim" },
+        "down": { "texture": "#trim" }
+      }
+    },
+    {
+      "name": "corner brace", "from": [11, 11, 0.25], "to": [13, 13, 2],
+      "faces": {
+        "north": { "texture": "#trim" },
+        "south": { "texture": "#trim" },
+        "west": { "texture": "#trim" },
+        "east": { "texture": "#trim" },
+        "up": { "texture": "#trim" },
+        "down": { "texture": "#trim" }
+      }
+    },
+    {
+      "name": "coolant manifold", "from": [0.5, 0.5, 3.25], "to": [2.5, 2.5, 6],
+      "faces": {
+        "north": { "texture": "#steel" },
+        "south": { "texture": "#steel" },
+        "west": { "texture": "#steel" },
+        "east": { "texture": "#steel" },
+        "up": { "texture": "#steel" },
+        "down": { "texture": "#steel" }
+      }
+    },
+    {
+      "name": "coolant manifold", "from": [0.5, 13.5, 3.25], "to": [2.5, 15.5, 6],
+      "faces": {
+        "north": { "texture": "#steel" },
+        "south": { "texture": "#steel" },
+        "west": { "texture": "#steel" },
+        "east": { "texture": "#steel" },
+        "up": { "texture": "#steel" },
+        "down": { "texture": "#steel" }
+      }
+    },
+    {
+      "name": "coolant manifold", "from": [13.5, 0.5, 3.25], "to": [15.5, 2.5, 6],
+      "faces": {
+        "north": { "texture": "#steel" },
+        "south": { "texture": "#steel" },
+        "west": { "texture": "#steel" },
+        "east": { "texture": "#steel" },
+        "up": { "texture": "#steel" },
+        "down": { "texture": "#steel" }
+      }
+    },
+    {
+      "name": "coolant manifold", "from": [13.5, 13.5, 3.25], "to": [15.5, 15.5, 6],
+      "faces": {
+        "north": { "texture": "#steel" },
+        "south": { "texture": "#steel" },
+        "west": { "texture": "#steel" },
+        "east": { "texture": "#steel" },
+        "up": { "texture": "#steel" },
+        "down": { "texture": "#steel" }
+      }
+    },
+    {
+      "name": "feed pipe", "from": [0.5, 4, 3.5], "to": [2, 12, 5],
+      "faces": {
+        "north": { "texture": "#trim" },
+        "south": { "texture": "#trim" },
+        "west": { "texture": "#trim" },
+        "east": { "texture": "#trim" },
+        "up": { "texture": "#trim" },
+        "down": { "texture": "#trim" }
+      }
+    },
+    {
+      "name": "feed pipe", "from": [14, 4, 3.5], "to": [15.5, 12, 5],
+      "faces": {
+        "north": { "texture": "#trim" },
+        "south": { "texture": "#trim" },
+        "west": { "texture": "#trim" },
+        "east": { "texture": "#trim" },
+        "up": { "texture": "#trim" },
+        "down": { "texture": "#trim" }
+      }
+    },
+    {
+      "name": "fuel window", "from": [-0.1, 5, 7.5], "to": [0.5, 11, 10.5],
+      "faces": {
+        "north": { "texture": "#hot" },
+        "south": { "texture": "#hot" },
+        "west": { "texture": "#hot" },
+        "east": { "texture": "#hot" },
+        "up": { "texture": "#hot" },
+        "down": { "texture": "#hot" }
+      }
+    },
+    {
+      "name": "fuel window", "from": [15.5, 5, 7.5], "to": [16.1, 11, 10.5],
+      "faces": {
+        "north": { "texture": "#hot" },
+        "south": { "texture": "#hot" },
+        "west": { "texture": "#hot" },
+        "east": { "texture": "#hot" },
+        "up": { "texture": "#hot" },
+        "down": { "texture": "#hot" }
+      }
+    }
+  ]
+}

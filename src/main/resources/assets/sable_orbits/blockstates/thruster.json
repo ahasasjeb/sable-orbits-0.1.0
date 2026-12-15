@@ -1,0 +1,27 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "sable_orbits:block/thruster"
+    },
+    "facing=east": {
+      "model": "sable_orbits:block/thruster",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "sable_orbits:block/thruster",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "sable_orbits:block/thruster",
+      "y": 270
+    },
+    "facing=up": {
+      "model": "sable_orbits:block/thruster",
+      "x": 270
+    },
+    "facing=down": {
+      "model": "sable_orbits:block/thruster",
+      "x": 90
+    }
+  }
+}

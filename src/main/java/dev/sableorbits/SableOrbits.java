@@ -5,6 +5,8 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.Codec;
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import com.simibubi.create.content.fluids.pipes.FluidPipeBlockEntity;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
@@ -16,6 +18,7 @@ import dev.ryanhcode.sable.platform.SableEventPlatform;
 import dev.ryanhcode.sable.physics.config.block_properties.PhysicsBlockPropertyHelper;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
+import net.minecraft.Util;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
@@ -27,6 +30,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Unit;
 import net.minecraft.world.entity.Mob;
@@ -78,13 +82,16 @@ public final class SableOrbits {
     private static final Logger LOG = LogUtils.getLogger();
     private static final Vector3dc ZERO = new Vector3d();
     private static final int MAX_VOLUME = 4096;
+    private static final long ORBIT_REQUEST_INTERVAL_MS = 250;
     private final SubLevelLoadingTicketType<Unit> pin =
             SubLevelLoadingTicketType.create(ResourceLocation.fromNamespaceAndPath(ID, "pin"), Unit.CODEC);
     private final Map<ServerLevel, Demo> demos = new WeakHashMap<>();
     private final Map<ServerLevel, SolarSystem> systems = new WeakHashMap<>();
+    private final Map<ServerPlayer, Long> lastOrbitRequest = new WeakHashMap<>();
 
     public SableOrbits(IEventBus modBus) {
         BLOCKS.register(modBus);
+        Thrusters.register(modBus);
         modBus.addListener(this::registerPackets);
         NeoForge.EVENT_BUS.register(this);
         SableEventPlatform.INSTANCE.onPhysicsTick(this::beforeStep);
@@ -95,20 +102,26 @@ public final class SableOrbits {
     public void stopped(ServerStoppedEvent ignored) {
         demos.clear();
         systems.clear();
+        lastOrbitRequest.clear();
     }
 
     private void registerPackets(RegisterPayloadHandlersEvent event) {
         // Both ends derive preset geometry and prediction constants from the same scale.
-        var registrar = event.registrar("9");
+        var registrar = event.registrar("10");
         registrar.playToClient(SystemSnapshot.TYPE, SystemSnapshot.CODEC,
                 (snapshot, context) -> SystemSnapshot.clientHandler.accept(snapshot));
         registrar.playToClient(OrbitFrame.TYPE, OrbitFrame.CODEC,
                 (frame, context) -> OrbitFrame.clientHandler.accept(frame));
         registrar.playToServer(OrbitFrame.Request.TYPE, StreamCodec.unit(OrbitFrame.Request.INSTANCE), (request, context) -> {
-            if (!(context.player().level() instanceof ServerLevel level) || !isSpace(level)) return;
+            if (!(context.player() instanceof ServerPlayer player) || !isSpace(player.level())) return;
+            long now = Util.getMillis();
+            Long previous = lastOrbitRequest.get(player);
+            if (previous != null && now - previous < ORBIT_REQUEST_INTERVAL_MS) return;
+            ServerLevel level = player.serverLevel();
             ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
-            if (container != null) context.reply(OrbitFrame.capture(container, system(level, container),
-                    context.player().position()));
+            if (container == null) return;
+            lastOrbitRequest.put(player, now);
+            context.reply(OrbitFrame.capture(container, system(level, container), player.position()));
         });
     }
 
@@ -373,8 +386,11 @@ public final class SableOrbits {
                 return fail(source, "Selection contains unloaded chunks or Sable's internal plot storage.");
             BlockState state = level.getBlockState(p);
             if (state.isAir() || state.is(SUNLIGHT.get())) continue;
-            if (state.hasBlockEntity())
-                return fail(source, "This prototype does not move block entities: " + p.toShortString());
+            if (state.hasBlockEntity()) {
+                var entity = level.getBlockEntity(p);
+                if (!(entity instanceof KineticBlockEntity || entity instanceof FluidPipeBlockEntity))
+                    return fail(source, "Unsupported block entity in assembly: " + p.toShortString());
+            }
             if (state.getDestroySpeed(level, p) < 0 || !state.getFluidState().isEmpty()
                     || state.is(Blocks.NETHER_PORTAL) || state.is(Blocks.MOVING_PISTON))
                 return fail(source, "Cannot assemble fluid, unbreakable or transient blocks: " + p.toShortString());

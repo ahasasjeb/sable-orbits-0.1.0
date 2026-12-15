@@ -1,11 +1,13 @@
 package dev.sableorbits;
 
+import com.mojang.logging.LogUtils;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
+import org.slf4j.Logger;
 
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
@@ -17,16 +19,19 @@ final class BeltData extends SavedData {
     static final int MAIN_COUNT = 1_413;
     // JPL SBDB, 2026-12-15: 6,205 TNOs with semimajor axes in [30, 50] AU.
     static final int KUIPER_COUNT = 621;
+    private static final Logger LOG = LogUtils.getLogger();
+    private static final Celestial[] BELTS = {Celestial.ASTEROID, Celestial.KUIPER};
     private static final int RECORD_BYTES = 2 * Long.BYTES + 16 * Double.BYTES + Long.BYTES;
 
     record Rock(UUID id, Celestial type, Vector3d position, Vector3d velocity, Quaterniond rotation,
                 Vector3d spin, Vector3d anchorOffset, long pieces) {
         Vector3d anchor(Vector3d dest) {
+            if (anchorOffset.x == 0 && anchorOffset.y == 0 && anchorOffset.z == 0) return dest.set(position);
             return rotation.transform(dest.set(anchorOffset)).add(position);
         }
     }
 
-    final Map<UUID, Rock> dormant = new LinkedHashMap<>();
+    final Map<UUID, Rock> dormant = LinkedHashMap.newLinkedHashMap(MAIN_COUNT + KUIPER_COUNT);
     private long lastTick;
 
     static BeltData get(ServerLevel level) {
@@ -79,9 +84,13 @@ final class BeltData extends SavedData {
     private static BeltData load(CompoundTag tag, HolderLookup.Provider registries) {
         BeltData belt = new BeltData();
         belt.lastTick = tag.getLong("tick");
-        for (Celestial type : new Celestial[]{Celestial.ASTEROID, Celestial.KUIPER}) {
+        for (Celestial type : BELTS) {
             ByteBuffer data = ByteBuffer.wrap(tag.getByteArray(type.id()));
-            while (data.hasRemaining()) {
+            int trailing = data.remaining() % RECORD_BYTES;
+            if (trailing != 0) {
+                LOG.warn("Ignoring an incomplete {} record ({} trailing bytes) in sable_orbits_belt", type.id(), trailing);
+            }
+            while (data.remaining() >= RECORD_BYTES) {
                 UUID id = new UUID(data.getLong(), data.getLong());
                 Vector3d position = readVector(data);
                 Vector3d velocity = readVector(data);
@@ -104,23 +113,30 @@ final class BeltData extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putLong("tick", lastTick);
-        for (Celestial type : new Celestial[]{Celestial.ASTEROID, Celestial.KUIPER}) {
-            int count = 0;
-            for (Rock rock : dormant.values()) if (rock.type == type) count++;
-            ByteBuffer data = ByteBuffer.allocate(count * RECORD_BYTES);
-            for (Rock rock : dormant.values()) {
-                if (rock.type != type) continue;
-                data.putLong(rock.id.getMostSignificantBits()).putLong(rock.id.getLeastSignificantBits());
-                writeVector(data, rock.position);
-                writeVector(data, rock.velocity);
-                Quaterniond q = rock.rotation;
-                data.putDouble(q.x).putDouble(q.y).putDouble(q.z).putDouble(q.w);
-                writeVector(data, rock.spin);
-                writeVector(data, rock.anchorOffset);
-                data.putLong(rock.pieces);
-            }
-            tag.putByteArray(type.id(), data.array());
+        int asteroids = 0;
+        int kuiper = 0;
+        for (Rock rock : dormant.values()) {
+            if (rock.type == Celestial.ASTEROID) asteroids++;
+            else if (rock.type == Celestial.KUIPER) kuiper++;
         }
+        ByteBuffer asteroidData = ByteBuffer.allocate(asteroids * RECORD_BYTES);
+        ByteBuffer kuiperData = ByteBuffer.allocate(kuiper * RECORD_BYTES);
+        for (Rock rock : dormant.values()) {
+            ByteBuffer data;
+            if (rock.type == Celestial.ASTEROID) data = asteroidData;
+            else if (rock.type == Celestial.KUIPER) data = kuiperData;
+            else continue;
+            data.putLong(rock.id.getMostSignificantBits()).putLong(rock.id.getLeastSignificantBits());
+            writeVector(data, rock.position);
+            writeVector(data, rock.velocity);
+            Quaterniond q = rock.rotation;
+            data.putDouble(q.x).putDouble(q.y).putDouble(q.z).putDouble(q.w);
+            writeVector(data, rock.spin);
+            writeVector(data, rock.anchorOffset);
+            data.putLong(rock.pieces);
+        }
+        tag.putByteArray(Celestial.ASTEROID.id(), asteroidData.array());
+        tag.putByteArray(Celestial.KUIPER.id(), kuiperData.array());
         return tag;
     }
 }

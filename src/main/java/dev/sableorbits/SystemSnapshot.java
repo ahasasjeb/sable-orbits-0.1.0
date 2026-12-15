@@ -31,17 +31,20 @@ record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload {
         }
     }
 
+    private record Nearby(double distance, Entry active, BeltData.Rock dormant) {}
+
     SystemSnapshot near(Vec3 viewer, Collection<BeltData.Rock> dormant) {
         List<Entry> visible = new ArrayList<>();
-        var nearest = new PriorityQueue<Entry>(Comparator.comparingDouble(
-                (Entry e) -> e.center.distanceSquared(viewer.x, viewer.y, viewer.z)).reversed());
+        var nearest = new PriorityQueue<Nearby>(Comparator.comparingDouble(Nearby::distance).reversed());
         for (Entry entry : entries) {
             if (!entry.type.fragment()) {
                 visible.add(entry);
-            } else if (entry.pieces != 0
-                    && entry.center.distanceSquared(viewer.x, viewer.y, viewer.z) <= FRAGMENT_RANGE_SQUARED) {
-                nearest.add(entry);
-                if (nearest.size() > MAX_FRAGMENTS) nearest.remove();
+            } else if (entry.pieces != 0) {
+                double distance = entry.center.distanceSquared(viewer.x, viewer.y, viewer.z);
+                if (distance <= FRAGMENT_RANGE_SQUARED) {
+                    nearest.add(new Nearby(distance, entry, null));
+                    if (nearest.size() > MAX_FRAGMENTS) nearest.remove();
+                }
             }
         }
         Vector3d anchor = new Vector3d();
@@ -49,13 +52,23 @@ record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload {
             double distance = rock.anchor(anchor).distanceSquared(viewer.x, viewer.y, viewer.z);
             if (distance > FRAGMENT_RANGE_SQUARED) continue;
             if (nearest.size() == MAX_FRAGMENTS) {
-                if (distance >= nearest.element().center.distanceSquared(viewer.x, viewer.y, viewer.z)) continue;
+                if (distance >= nearest.element().distance) continue;
                 nearest.remove();
             }
-            nearest.add(new Entry(rock.id(), rock.type(), new Vector3d(anchor),
-                    new Quaternionf(rock.rotation()), rock.pieces(), 0));
+            nearest.add(new Nearby(distance, null, rock));
         }
-        visible.addAll(nearest);
+        int firstFragment = visible.size();
+        for (Nearby fragment : nearest) {
+            if (fragment.active != null) {
+                visible.add(fragment.active);
+            } else {
+                BeltData.Rock rock = fragment.dormant;
+                visible.add(new Entry(rock.id(), rock.type(), rock.anchor(new Vector3d()),
+                        new Quaternionf(rock.rotation()), rock.pieces(), 0));
+            }
+        }
+        // Viewpoint changes can reorder the heap without changing a frozen player's visible bodies.
+        visible.subList(firstFragment, visible.size()).sort(Comparator.comparing(Entry::id));
         return new SystemSnapshot(visible);
     }
 

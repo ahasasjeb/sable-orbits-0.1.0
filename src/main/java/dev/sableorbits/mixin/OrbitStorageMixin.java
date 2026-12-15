@@ -7,6 +7,7 @@ import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer;
 import dev.ryanhcode.sable.util.SableNBTUtils;
 import dev.sableorbits.SableOrbits;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import org.joml.Vector3d;
 import org.spongepowered.asm.mixin.Mixin;
@@ -25,11 +26,16 @@ abstract class OrbitStorageMixin {
     @Inject(method = "serialize", at = @At("RETURN"))
     private static void saveMotion(ServerSubLevel body, List<UUID> dependencies, CallbackInfoReturnable<CompoundTag> result) {
         if (!SableOrbits.isSpace(body.getLevel())) return;
+        CompoundTag tag = result.getReturnValue();
+        boolean hasLinear = tag.contains("linear_velocity", Tag.TAG_COMPOUND);
+        boolean hasAngular = tag.contains("angular_velocity", Tag.TAG_COMPOUND);
+        if (hasLinear && hasAngular) return;
         RigidBodyHandle handle = RigidBodyHandle.of(body);
         if (handle == null) return;
-        CompoundTag tag = result.getReturnValue();
-        tag.put("linear_velocity", SableNBTUtils.writeVector3d(handle.getLinearVelocity(new Vector3d())));
-        tag.put("angular_velocity", SableNBTUtils.writeVector3d(handle.getAngularVelocity(new Vector3d())));
+        // Sable already stored the fast motions; fill in the ones below its thresholds.
+        Vector3d velocity = new Vector3d();
+        if (!hasLinear) tag.put("linear_velocity", SableNBTUtils.writeVector3d(handle.getLinearVelocity(velocity)));
+        if (!hasAngular) tag.put("angular_velocity", SableNBTUtils.writeVector3d(handle.getAngularVelocity(velocity)));
     }
 
     @ModifyArgs(method = "fullyLoad", at = @At(value = "INVOKE",
@@ -37,7 +43,11 @@ abstract class OrbitStorageMixin {
     private static void restoreMotion(Args args, ServerLevel level, SubLevelData data) {
         if (!SableOrbits.isSpace(level)) return;
         CompoundTag tag = data.fullTag();
-        args.set(1, SableNBTUtils.readVector3d(tag.getCompound("linear_velocity")));
-        args.set(2, SableNBTUtils.readVector3d(tag.getCompound("angular_velocity")));
+        if (tag.contains("linear_velocity", Tag.TAG_COMPOUND)) {
+            args.set(1, SableNBTUtils.readVector3d(tag.getCompound("linear_velocity")));
+        }
+        if (tag.contains("angular_velocity", Tag.TAG_COMPOUND)) {
+            args.set(2, SableNBTUtils.readVector3d(tag.getCompound("angular_velocity")));
+        }
     }
 }

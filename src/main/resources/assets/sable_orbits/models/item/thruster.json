@@ -1,0 +1,17 @@
+{
+  "parent": "sable_orbits:block/thruster",
+  "display": {
+    "gui": {
+      "rotation": [
+        30,
+        225,
+        0
+      ],
+      "scale": [
+        0.63,
+        0.63,
+        0.63
+      ]
+    }
+  }
+}
