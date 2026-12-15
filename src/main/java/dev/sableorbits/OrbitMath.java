@@ -5,13 +5,21 @@ import org.joml.Vector3d;
 /** The softened two-body law shared by the simulation and orbit initialization. */
 final class OrbitMath {
     static final double G = 160.0;
-    // At 20 TPS a second advances about one orbital hour at 250 blocks per AU.
     private static final double ORBIT_RATE = 1.0 / 36.0;
     static final double SOLAR_G = 0.02 * ORBIT_RATE * ORBIT_RATE;
+    static final double DISTANCE_SCALE = 1.5;
+    static final double MASS_SCALE = 4096;
+    // Kepler's law: GM must grow as distance cubed to preserve the orbital clock.
+    // Actual inertia still uses the full mass increase for collisions and external impulses.
+    static final double PLANET_G = SOLAR_G * DISTANCE_SCALE * DISTANCE_SCALE * DISTANCE_SCALE / MASS_SCALE;
     static final double SOFTENING = 1.0;
     static final double MAX_PAIR_ACCELERATION = 100.0;
 
     private OrbitMath() {}
+
+    static double pairGravity(Celestial a, Celestial b) {
+        return (a != null && a.side > 0) || (b != null && b.side > 0) ? PLANET_G : SOLAR_G;
+    }
 
     record State(Vector3d position, Vector3d velocity) {
         // Rotate the complete orbit, including the radial speed on an ellipse.
@@ -26,10 +34,17 @@ final class OrbitMath {
     record Elements(double axis, double eccentricity, double tilt, double longitude, double periapsis, double node) {
         static Elements solar(double au, double e, double inclination, double longitude, double perihelion, double node) {
             double axis = au * Celestial.AU;
-            // Leave room above y=156 for satellites (Oberon reaches ~46 blocks) and building.
-            double maxHeight = au > 5 && au < 31 ? 36 : 65;
+            // Leave room above and below the orbital plane for the tilted satellite systems.
+            double maxHeight = (au > 5 && au < 31 ? 36 : 65) * DISTANCE_SCALE;
             double tilt = Math.min(Math.toRadians(inclination), Math.asin(maxHeight / (axis * (1 + e))));
             return new Elements(axis, e, -tilt, Math.toRadians(longitude), Math.toRadians(perihelion), Math.toRadians(node));
+        }
+
+        // The inner orbit is already in blocks. For softened gravity T scales as (r² + ε²)^(3/4).
+        Elements resonant(double periodRatio, double phase, double e) {
+            double epsilon2 = SOFTENING * SOFTENING;
+            double radius = Math.sqrt((axis * axis + epsilon2) * Math.pow(periodRatio, 4.0 / 3.0) - epsilon2);
+            return new Elements(radius, e, tilt, Math.toRadians(phase), periapsis, node);
         }
 
         State initial(double circularSpeed) {
@@ -52,12 +67,6 @@ final class OrbitMath {
         private Vector3d orient(double x, double z) {
             return new Vector3d(x, 0, z).rotateY(node - periapsis).rotateX(tilt).rotateY(-node);
         }
-    }
-
-    // With softened gravity the orbital period scales as (r² + ε²)^(3/4).
-    static double resonantRadius(double inner, double periodRatio) {
-        double epsilon2 = SOFTENING * SOFTENING;
-        return Math.sqrt((inner * inner + epsilon2) * Math.pow(periodRatio, 4.0 / 3.0) - epsilon2);
     }
 
     static double gravityFactor(double r2, double gravity) {

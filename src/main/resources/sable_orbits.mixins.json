@@ -3,6 +3,12 @@
   "minVersion": "0.8",
   "package": "dev.sableorbits.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["FragmentPlotMixin", "OrbitStorageMixin", "RingMassMixin", "SpaceChunkMixin"],
+  "mixins": [
+    "FragmentPlotMixin", "OrbitLoadMixin", "OrbitStorageMixin", "RingMassMixin", "SpaceChunkMixin",
+    "SpaceEntityMixin", "SpaceLivingMixin", "SpacePlayerMixin", "SpaceStructureMixin",
+    "SpaceItemMixin", "SpaceDragMixin", "SpaceInertiaMixin", "SpaceHookMixin",
+    "SpaceBoatMixin", "SpaceCartMixin", "WaterSourceMixin", "WaterFlowMixin"
+  ],
+  "client": ["SpaceFlightMixin"],
   "injectors": { "defaultRequire": 1 }
 }

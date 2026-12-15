@@ -21,6 +21,7 @@ final class Gravity {
         final double radius;
         final Node left, right;
         final Celestial localSource;
+        final boolean planet;
 
         Node(ServerSubLevel body, double mass, Vector3d center, Celestial type) {
             this.body = body;
@@ -28,6 +29,7 @@ final class Gravity {
             this.mass = mass;
             radius = 0;
             left = right = null;
+            planet = type != null && type.side > 0;
             localSource = type != null && type.localGravity(0) != 0 ? type : null;
         }
 
@@ -36,6 +38,7 @@ final class Gravity {
             this.right = right;
             body = null;
             localSource = null;
+            planet = left.planet;
             mass = left.mass + right.mass;
             center = left.center.lerp(right.center, right.mass / mass, new Vector3d());
             radius = Math.max(center.distance(left.center) + left.radius, center.distance(right.center) + right.radius);
@@ -67,7 +70,7 @@ final class Gravity {
             double mass = body.getMassTracker().getMass();
             if (!(mass > 0 && Double.isFinite(mass))) continue;
             Celestial type = solar == null ? null : solar.typeOf(body);
-            if (type != null && type.fragment()) {
+            if (type != null && type.fragment() && !type.belt()) {
                 fragments.add(body);
             } else {
                 Vector3d center = SableOrbits.center(body);
@@ -79,7 +82,20 @@ final class Gravity {
                 for (int j = i + 1; j < nodes.size(); j++) pair(nodes.get(i), nodes.get(j));
             }
         } else {
-            build(nodes).distribute();
+            // A group can only share one gravity constant. Keep massive presets
+            // separate from player builds and mineable bodies in the tree.
+            List<Node> planets = new ArrayList<>();
+            List<Node> others = new ArrayList<>();
+            for (Node node : nodes) (node.planet ? planets : others).add(node);
+            if (planets.isEmpty() || others.isEmpty()) {
+                build(nodes).distribute();
+            } else {
+                Node large = build(planets);
+                Node small = build(others);
+                pair(large, small);
+                large.distribute();
+                small.distribute();
+            }
         }
         for (Node host : nodes) {
             if (host.localSource == null) continue;
@@ -104,14 +120,6 @@ final class Gravity {
             testParticleKick(nodes, center, impulse.zero());
             apply(body, impulse.mul(mass), mass, pipeline, solar);
         }
-        if (solar != null) {
-            for (BeltData.Rock rock : solar.dormant()) {
-                testParticleKick(nodes, rock.position(), rock.velocity());
-                rock.position().fma(dt, rock.velocity());
-                rock.rotation().integrate(dt, rock.spin().x, rock.spin().y, rock.spin().z).normalize();
-            }
-            if (!solar.dormant().isEmpty()) solar.markBeltDirty();
-        }
     }
 
     private void testParticleKick(List<Node> sources, Vector3d position, Vector3d velocity) {
@@ -119,7 +127,8 @@ final class Gravity {
             source.center.sub(position, delta);
             double r2 = delta.lengthSquared();
             if (!(r2 >= 1e-12 && Double.isFinite(r2))) continue;
-            double g = gravity + (source.localSource == null ? 0 : source.localSource.localGravity(r2));
+            double g = source.planet ? OrbitMath.PLANET_G : gravity;
+            if (source.localSource != null) g += source.localSource.localGravity(r2);
             velocity.fma(dt * OrbitMath.testParticleFactor(r2, source.mass, g), delta);
         }
     }
@@ -162,7 +171,8 @@ final class Gravity {
                 pair(a, b.right);
             }
         } else if (r2 >= 1e-12 && Double.isFinite(r2)) {
-            delta.mul(OrbitMath.impulseFactor(r2, a.mass, b.mass, dt, gravity));
+            double g = a.planet || b.planet ? OrbitMath.PLANET_G : gravity;
+            delta.mul(OrbitMath.impulseFactor(r2, a.mass, b.mass, dt, g));
             a.impulse.add(delta);
             b.impulse.sub(delta);
         }

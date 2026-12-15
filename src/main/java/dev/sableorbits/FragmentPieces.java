@@ -26,11 +26,11 @@ public final class FragmentPieces {
         }
     }
 
-    static long mask(ServerSubLevel body, Celestial type, boolean expanded) {
+    static long mask(ServerSubLevel body, Celestial type) {
         Plot plot = (Plot) body.getPlot();
         FragmentPieces pieces = plot.sableOrbits$pieces();
         if (pieces == null) {
-            pieces = new FragmentPieces(body, Fragments.shape(type, body.getUniqueId(), expanded));
+            pieces = new FragmentPieces(body, Fragments.shape(type, body.getUniqueId()));
             plot.sableOrbits$pieces(pieces);
         }
         return pieces.mask;

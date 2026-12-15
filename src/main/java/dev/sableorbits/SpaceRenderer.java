@@ -47,6 +47,7 @@ import static dev.sableorbits.SystemSnapshot.Entry;
 public final class SpaceRenderer extends DimensionSpecialEffects {
     private static final ResourceLocation SKY = texture("milky_way");
     private static final ResourceLocation BODIES = texture("surfaces");
+    private static final ResourceLocation WATER_TEXTURE = ResourceLocation.withDefaultNamespace("block/water_still");
     private static final int ROWS = Celestial.ATLAS_ROWS;
     private static final double FRAGMENT_DETAIL_RANGE_SQUARED = 96 * 96;
     // Front, right, back, left, north pole, south pole. Each row matches the cube-map generator.
@@ -175,16 +176,16 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     private static Entry interpolate(ClientLevel level, Entry target, float partial, float alpha) {
         var container = SubLevelContainer.getContainer(level);
         if (container != null && container.getSubLevel(target.id()) instanceof ClientSubLevel body) {
-            if (target.vanilla()) return null; // Sable renders the live, editable block mesh.
+            if (target.vanilla() || target.type() == WATER) return null; // Sable renders the live, editable block mesh.
             if (level.tickRateManager().isFrozen()) return target;
             var pose = body.renderPose(partial);
-            return new Entry(target.id(), target.type(), Celestial.center(body, pose, target.type().side),
-                    new Quaternionf(pose.orientation()), 0, false);
+            return new Entry(target.id(), target.type(), Celestial.center(body, pose, target.side()),
+                    new Quaternionf(pose.orientation()), 0, target.side());
         }
         Entry from = previous.get(target.id());
         if (from == null || level.tickRateManager().isFrozen()) return target;
         return new Entry(target.id(), target.type(), from.center().lerp(target.center(), alpha, new Vector3d()),
-                from.rotation().slerp(target.rotation(), alpha, new Quaternionf()), target.pieces(), target.expanded());
+                from.rotation().slerp(target.rotation(), alpha, new Quaternionf()), target.pieces(), target.side());
     }
 
     private static void drawSystem(ClientLevel level, float partial, Matrix4f view, Camera camera, Matrix4f projection) {
@@ -202,8 +203,8 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         RenderSystem.setShaderTexture(0, BODIES);
         BufferBuilder mesh = quads(DefaultVertexFormat.POSITION_TEX_COLOR);
         for (Entry entry : bodies) {
-            if (entry.vanilla()) continue;
-            Matrix4f transform = relative(view, eye, entry.center()).rotate(entry.rotation()).scale(entry.type().side / 2f);
+            if (entry.vanilla() || entry.type() == WATER) continue;
+            Matrix4f transform = relative(view, eye, entry.center()).rotate(entry.rotation()).scale(entry.side() / 2f);
             Vector3f light = null;
             if (sun != null && entry.type() != SUN) {
                 Vector3d direction = sun.sub(entry.center(), new Vector3d());
@@ -230,7 +231,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         for (Entry entry : bodies) {
             if (entry.type() == SUN || entry.type() == EARTH) {
                 Matrix4f transform = relative(view, eye, entry.center()).rotate(camera.rotation());
-                halo(glow, transform, entry.type(), entry.type().side);
+                halo(glow, transform, entry.type(), entry.side());
             }
         }
         var data = glow.build();
@@ -293,7 +294,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
             case MARS -> 0xff7554;
             case JUPITER -> 0xffad65;
             case URANUS -> 0x69ffdc;
-            case NEPTUNE -> 0x709dff;
+            case WATER, NEPTUNE -> 0x709dff;
             case ICE, MOON, PHOBOS, DEIMOS, IO, EUROPA, GANYMEDE, CALLISTO, ENCELADUS, DIMORPHOS,
                     TITAN, TITANIA, OBERON, TRITON, CHARON -> 0xc4eaff;
             case ASTEROID, TROJAN, KUIPER, DIDYMOS, EROS, VESTA, BENNU -> 0xe6bf96;
@@ -312,6 +313,12 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         FrustumIntersection frustum = new FrustumIntersection(new Matrix4f(projection).mul(view));
         double far = Minecraft.getInstance().gameRenderer.getDepthFar() * 0.75;
         for (Entry entry : bodies) {
+            if (entry.type() == WATER) {
+                var sprite = Minecraft.getInstance().getTextureAtlas(TextureAtlas.LOCATION_BLOCKS).apply(WATER_TEXTURE);
+                transform.set(relative(view, eye, entry.center())).rotate(entry.rotation()).scale(entry.side() / 2f);
+                cube(mesh, transform, 0, 1, null, sprite);
+                continue;
+            }
             long pieces = entry.pieces();
             if (!entry.vanilla() || pieces == 0) continue;
             double x = entry.center().x - eye.x;
@@ -321,7 +328,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
             float scale = (float) Math.min(1, far / Math.sqrt(distanceSquared));
             if (!frustum.testSphere((float) (scale * x), (float) (scale * y), (float) (scale * z), 12 * scale)) continue;
             origin.set(view).scale(scale).translate((float) x, (float) y, (float) z).rotate(entry.rotation());
-            var shape = Fragments.shape(entry.type(), entry.id(), entry.expanded());
+            var shape = Fragments.shape(entry.type(), entry.id());
             if (distanceSquared > FRAGMENT_DETAIL_RANGE_SQUARED) {
                 var block = shape.get(Long.numberOfTrailingZeros(pieces)).block();
                 var sprite = renderer.getBlockModel(block.defaultBlockState()).getParticleIcon();
@@ -357,6 +364,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
 
     private static void cube(BufferBuilder mesh, Matrix4f transform, int row, int rows, Vector3f light,
                              TextureAtlasSprite sprite) {
+        boolean water = sprite != null && WATER_TEXTURE.equals(sprite.contents().name());
         for (int face = 0; face < 6; face++) {
             float intensity = light == null ? 1 : 0.35f + 0.65f * Math.max(0, NORMALS[face].dot(light));
             for (int i = 0; i < 4; i++) {
@@ -371,7 +379,9 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
                     v = i >= 2 ? sprite.getV1() : sprite.getV0();
                     intensity = face == 4 ? 0.85f : 0.6f;
                 }
-                mesh.addVertex(transform, x, y, z).setUv(u, v).setColor(intensity, intensity, intensity, 1);
+                float red = water ? intensity * 0.25f : intensity;
+                float green = water ? intensity * 0.46f : intensity;
+                mesh.addVertex(transform, x, y, z).setUv(u, v).setColor(red, green, intensity, 1);
             }
         }
     }

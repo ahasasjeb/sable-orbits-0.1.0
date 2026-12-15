@@ -9,8 +9,10 @@ import org.joml.Quaternionf;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -23,29 +25,37 @@ record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload {
     static final StreamCodec<RegistryFriendlyByteBuf, SystemSnapshot> CODEC =
             StreamCodec.ofMember(SystemSnapshot::write, SystemSnapshot::read);
 
-    record Entry(UUID id, Celestial type, Vector3d center, Quaternionf rotation, long pieces, boolean expanded) {
+    record Entry(UUID id, Celestial type, Vector3d center, Quaternionf rotation, long pieces, int side) {
         boolean vanilla() {
             return type.side == 0;
         }
     }
 
-    SystemSnapshot near(Vec3 viewer) {
+    SystemSnapshot near(Vec3 viewer, Collection<BeltData.Rock> dormant) {
         List<Entry> visible = new ArrayList<>();
-        List<Entry> fragments = new ArrayList<>();
+        var nearest = new PriorityQueue<Entry>(Comparator.comparingDouble(
+                (Entry e) -> e.center.distanceSquared(viewer.x, viewer.y, viewer.z)).reversed());
         for (Entry entry : entries) {
             if (!entry.type.fragment()) {
                 visible.add(entry);
             } else if (entry.pieces != 0
                     && entry.center.distanceSquared(viewer.x, viewer.y, viewer.z) <= FRAGMENT_RANGE_SQUARED) {
-                fragments.add(entry);
+                nearest.add(entry);
+                if (nearest.size() > MAX_FRAGMENTS) nearest.remove();
             }
         }
-        if (fragments.size() > MAX_FRAGMENTS) {
-            fragments.sort(Comparator.comparingDouble(e -> e.center.distanceSquared(viewer.x, viewer.y, viewer.z)));
-            visible.addAll(fragments.subList(0, MAX_FRAGMENTS));
-        } else {
-            visible.addAll(fragments);
+        Vector3d anchor = new Vector3d();
+        for (var rock : dormant) {
+            double distance = rock.anchor(anchor).distanceSquared(viewer.x, viewer.y, viewer.z);
+            if (distance > FRAGMENT_RANGE_SQUARED) continue;
+            if (nearest.size() == MAX_FRAGMENTS) {
+                if (distance >= nearest.element().center.distanceSquared(viewer.x, viewer.y, viewer.z)) continue;
+                nearest.remove();
+            }
+            nearest.add(new Entry(rock.id(), rock.type(), new Vector3d(anchor),
+                    new Quaternionf(rock.rotation()), rock.pieces(), 0));
         }
+        visible.addAll(nearest);
         return new SystemSnapshot(visible);
     }
 
@@ -59,7 +69,8 @@ record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload {
             out.writeQuaternion(entry.rotation);
             if (entry.vanilla()) {
                 out.writeLong(entry.pieces);
-                out.writeBoolean(entry.expanded);
+            } else if (entry.type == Celestial.WATER) {
+                out.writeVarInt(entry.side);
             }
         });
     }
@@ -71,7 +82,7 @@ record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload {
             Vector3d center = new Vector3d(in.readDouble(), in.readDouble(), in.readDouble());
             Quaternionf rotation = in.readQuaternion();
             return new Entry(id, type, center, rotation, type.side == 0 ? in.readLong() : 0,
-                    type.side == 0 && in.readBoolean());
+                    type == Celestial.WATER ? in.readVarInt() : type.side);
         }));
     }
 

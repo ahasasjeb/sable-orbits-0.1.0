@@ -5,7 +5,9 @@ import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
 import org.joml.Vector3d;
 
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 enum Celestial {
     SUN(40),
@@ -31,8 +33,8 @@ enum Celestial {
     PHOBOS(2, MARS, 8.5, 35, 1, 0.0151),
     DEIMOS(2, MARS, 12, 206, 1, 0.0003),
     IO(4, JUPITER, 28, 0, 3, 0.0041),
-    EUROPA(4, JUPITER, OrbitMath.resonantRadius(IO.orbit.axis(), 2), 60, 3, 0.0094),
-    GANYMEDE(6, JUPITER, OrbitMath.resonantRadius(IO.orbit.axis(), 4), 180, 3, 0.0013),
+    EUROPA(4, JUPITER, IO.orbit.resonant(2, 60, 0.0094)),
+    GANYMEDE(6, JUPITER, IO.orbit.resonant(4, 180, 0.0013)),
     CALLISTO(5, JUPITER, 92, 288, 3, 0.0074),
     ENCELADUS(3, SATURN, 47, 80, 27, 0.0047),
     TITAN(6, SATURN, 78, 205, 27, 0.0288),
@@ -48,11 +50,25 @@ enum Celestial {
     DIDYMOS(0, 1.64251, 0.38329, 3.414, 27, 31.6, 73.2),
     DIMORPHOS(0, DIDYMOS, 8, 30, 170, 0.025),
     VESTA(0, 2.362, 0.0889, 7.14, 276, 254, 103.8),
-    ARROKOTH(0, 44.58, 0.044, 2.45, 281, 340, 159);
+    ARROKOTH(0, 44.58, 0.044, 2.45, 281, 340, 159),
+    WATER(-1);
 
     static final int ATLAS_ROWS = KUIPER.ordinal();
-    static final double AU = 250;
-    final int side; // Zero for irregular block models.
+    static final double AU = 250 * OrbitMath.DISTANCE_SCALE;
+    private static final Map<String, Celestial> BY_ID = new HashMap<>();
+    static {
+        for (Celestial type : values()) BY_ID.put(type.id(), type);
+    }
+
+    static Celestial byId(String id) {
+        Celestial type = BY_ID.get(id);
+        if (type == null) throw new IllegalArgumentException("Unknown celestial body: " + id);
+        return type;
+    }
+
+    final int side; // Zero for block models, -1 for the template-sized water planet.
+    final double surfaceMassScale;
+    private final String id = name().toLowerCase(Locale.ROOT);
     final Celestial primary;
     final OrbitMath.Elements orbit;
 
@@ -65,17 +81,58 @@ enum Celestial {
     }
 
     Celestial(int side, Celestial primary, double radius, double phase, double tilt, double e) {
-        this(side, primary, new OrbitMath.Elements(radius, e, Math.toRadians(tilt), Math.toRadians(phase), 0, 0));
+        this(side, primary, new OrbitMath.Elements(primary.side > 0 ? radius * OrbitMath.DISTANCE_SCALE : radius,
+                e, Math.toRadians(tilt), Math.toRadians(phase), 0, 0));
     }
 
-    Celestial(int side, Celestial primary, OrbitMath.Elements orbit) {
-        this.side = side;
+    Celestial(int referenceSide, Celestial primary, OrbitMath.Elements orbit) {
+        side = referenceSide > 0 ? (int) Math.round(OrbitMath.DISTANCE_SCALE * referenceSide) : referenceSide;
+        // Compensate for rounding and hollow interiors so every preset gains the same factor.
+        surfaceMassScale = side > 0 ? OrbitMath.MASS_SCALE * blockCount(referenceSide) / blockCount(side) : 1;
         this.primary = primary;
         this.orbit = orbit;
     }
 
+    private static int blockCount(int edge) {
+        int inside = edge >= 18 ? edge - 2 : 0;
+        return edge * edge * edge - inside * inside * inside;
+    }
+
+    boolean belt() {
+        return this == ASTEROID || this == KUIPER;
+    }
+
+    // JPL sidereal periods in days. One real orbital hour takes one simulation second.
+    // Prograde motion in the XZ plane is about -Y.
+    double spinRate() {
+        double days = switch (this) {
+            case SUN -> 25.38;
+            case MERCURY -> 58.6462;
+            case VENUS -> -243.018;
+            case EARTH -> 0.99726968;
+            case MARS -> 1.02595676;
+            case JUPITER -> 0.41354;
+            case SATURN -> 0.44401;
+            case URANUS -> -0.71833;
+            case NEPTUNE -> 0.67125;
+            case CERES -> 0.37809042;
+            case PLUTO -> -6.3872;
+            case HAUMEA -> 0.1631;
+            case MAKEMAKE -> 0.937;
+            case ERIS -> 1.079;
+            case DIDYMOS -> 2.26 / 24;
+            case BENNU -> -4.296 / 24;
+            case ARROKOTH -> 15.92 / 24;
+            case EROS -> 5.27 / 24;
+            case VESTA -> 5.342 / 24;
+            case TROJAN -> 0.5;
+            default -> 0; // Satellites and ring ice get synchronous spin in orbit().
+        };
+        return days == 0 ? 0 : -Math.TAU / (24 * days);
+    }
+
     boolean fragment() {
-        return this == ASTEROID || this == ICE || this == KUIPER || this == TROJAN;
+        return belt() || this == ICE || this == TROJAN;
     }
 
     boolean namedAsteroid() {
@@ -93,6 +150,7 @@ enum Celestial {
             case JUPITER -> 110;
             default -> 0;
         };
+        if (side > 0) range *= OrbitMath.DISTANCE_SCALE;
         if (range == 0 || distanceSquared >= 4 * range * range) return 0;
         double falloff = Math.min(1, 2 - Math.sqrt(distanceSquared) / range);
         // Keep Earth and Mars light enough to avoid destabilising the inner planets.
@@ -103,11 +161,11 @@ enum Celestial {
             case JUPITER -> 3;
             default -> 62.5;
         };
-        return OrbitMath.SOLAR_G * (nearMultiplier - 1) * falloff;
+        return OrbitMath.pairGravity(this, null) * (nearMultiplier - 1) * falloff;
     }
 
     String id() {
-        return name().toLowerCase(Locale.ROOT);
+        return id;
     }
 
     // Construction can move the mass center away from the original geometry.

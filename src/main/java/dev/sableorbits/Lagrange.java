@@ -64,7 +64,7 @@ enum Lagrange {
     }
 
     private static double coefficient(double r2, double mass, Celestial host) {
-        double gravity = OrbitMath.SOLAR_G + host.localGravity(r2);
+        double gravity = OrbitMath.PLANET_G + host.localGravity(r2);
         return mass * OrbitMath.gravityFactor(r2, gravity);
     }
 }

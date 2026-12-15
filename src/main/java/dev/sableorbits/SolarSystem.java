@@ -21,29 +21,21 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
-import java.util.Set;
 import java.util.UUID;
 
 import static dev.sableorbits.Celestial.*;
 import static dev.sableorbits.SableOrbits.ORBIT;
 
 final class SolarSystem {
-    static final String TICKET_PREFIX = "v2/";
-    static final String EXPANDED_PREFIX = "v3/";
-    static final String RING_ID = TICKET_PREFIX + "ice";
-    static final String TROJAN_ID = TICKET_PREFIX + "trojan";
     private static final double RING_TILT = Math.toRadians(27);
-    private static final int HEIGHT = 156;
+    private static final int HEIGHT = 192;
     private static final double WAKE_DISTANCE = 48 * 48;
     private static final double SLEEP_DISTANCE = 72 * 72;
     private final Map<UUID, Celestial> members = new LinkedHashMap<>();
-    private final Set<UUID> expanded = new HashSet<>();
     private final Map<UUID, Integration> integrated = new HashMap<>();
     private final Map<UUID, SystemSnapshot> frozenViewers = new HashMap<>();
     private final BeltData belt;
@@ -53,22 +45,11 @@ final class SolarSystem {
         container.getAllTickets().forEach((uuid, info) -> {
             for (var ticket : info.tickets()) {
                 if (!ticket.type().equals(ORBIT)) continue;
-                String key = (String) ticket.key();
-                if (key.startsWith(EXPANDED_PREFIX)) {
-                    expanded.add(uuid);
-                } else if (!key.startsWith(TICKET_PREFIX)) {
-                    throw new IllegalArgumentException("Unsupported orbit ticket: " + key);
-                }
-                String name = key.substring(TICKET_PREFIX.length());
-                members.put(uuid, Celestial.valueOf(name.toUpperCase(Locale.ROOT)));
+                String name = (String) ticket.key();
+                members.put(uuid, Celestial.byId(name));
                 if (belt.dormant.remove(uuid) != null) belt.setDirty();
             }
         });
-        int existing = belt.dormant.size() + (int) members.values().stream().filter(type -> type == ASTEROID).count();
-        if (existing > belt.generated) {
-            belt.generated = existing;
-            belt.setDirty();
-        }
     }
 
     boolean exists() {
@@ -81,7 +62,7 @@ final class SolarSystem {
         for (var player : level.players()) {
             if (serverTick % 4 != 0 && frozenViewers.containsKey(player.getUUID())) continue;
             if (frame == null) frame = snapshot(container);
-            SystemSnapshot nearby = frame.near(player.position());
+            SystemSnapshot nearby = frame.near(player.position(), dormant());
             if (!nearby.equals(frozenViewers.put(player.getUUID(), nearby))) {
                 PacketDistributor.sendToPlayer(player, nearby);
             }
@@ -98,10 +79,6 @@ final class SolarSystem {
 
     Collection<BeltData.Rock> dormant() {
         return belt.dormant.values();
-    }
-
-    void markBeltDirty() {
-        belt.setDirty();
     }
 
     private record Integration(Vector3d position, Vector3d velocity, Vector3d remainder) {}
@@ -173,51 +150,16 @@ final class SolarSystem {
     private record Orbit(Celestial type, Elements elements) {}
 
     void generate(ServerSubLevelContainer container) {
-        if (!exists()) generatePlanets(container);
-        int count = SableOrbits.MAIN_BELT_SIZE.get();
-        if (belt.generated >= count) return;
-        ServerSubLevel sun = sun(container);
-        if (sun == null) return;
-        Vector3d center = SableOrbits.center(sun);
-        var pipeline = container.physicsSystem().getPipeline();
-        Vector3d velocity = pipeline.getLinearVelocity(sun, new Vector3d());
-        for (int i = belt.generated; i < count; i++) {
-            Random random = new Random(408719L + 1951L * i);
-            // Low-discrepancy spacing keeps the annulus populated when increasing the target.
-            double longitude = 360 * (i * 0.61803398875 % 1);
-            double au = 2.15 + 1.1 * (i * 0.7548776662 % 1);
-            Elements elements = Elements.solar(au, 0.03 + random.nextDouble() * 0.13,
-                    1 + random.nextDouble() * 9, longitude, random.nextDouble() * 360, random.nextDouble() * 360);
-            double speed = OrbitMath.circularRelativeSpeed(elements.axis() * elements.axis(),
-                    sun.getMassTracker().getMass(), 0, OrbitMath.SOLAR_G);
-            State state = elements.initial(speed);
-            UUID raw = UUID.randomUUID();
-            int variant = i * 137 % Fragments.VARIANTS;
-            UUID id = new UUID(raw.getMostSignificantBits(), raw.getLeastSignificantBits()
-                    ^ ((raw.hashCode() ^ variant) & (Fragments.VARIANTS - 1)));
-            int size = Fragments.shape(ASTEROID, id, true).size();
-            Quaterniond rotation = new Quaterniond().rotateXYZ(random.nextDouble() * Math.TAU,
-                    random.nextDouble() * Math.TAU, random.nextDouble() * Math.TAU);
-            Vector3d spin = new Vector3d(random.nextDouble() - 0.5, random.nextDouble() - 0.5,
-                    random.nextDouble() - 0.5).mul(0.24);
-            belt.dormant.put(id, new BeltData.Rock(id, state.position().add(center), state.velocity().add(velocity),
-                    rotation, spin, new Vector3d(), Fragments.fullMask(size)));
-        }
-        belt.generated = count;
-        belt.setDirty();
-    }
-
-    private void generatePlanets(ServerSubLevelContainer container) {
+        if (exists()) return;
         List<Seed> system = new ArrayList<>();
         system.add(create(container, SUN));
         List<Orbit> orbits = new ArrayList<>();
         for (Celestial type : Celestial.values()) {
             if (type.primary == null && type.orbit != null) orbits.add(new Orbit(type, type.orbit));
         }
-        for (int i = 0; i < 6; i++) {
-            orbits.add(new Orbit(KUIPER, Elements.solar(41 + i * 1.87, 0.04 + 0.018 * i,
-                    2 + i, 60 * i + 29, 83 * i, 107 * i)));
-        }
+        Random random = new Random(container.getLevel().getSeed() ^ 0x5741544552L);
+        orbits.add(new Orbit(WATER, Elements.solar(random.nextDouble(40, 48), random.nextDouble(0.02, 0.08),
+                random.nextDouble(2, 9), random.nextDouble(360), random.nextDouble(360), random.nextDouble(360))));
         orbits.sort(Comparator.comparingDouble(orbit -> orbit.elements.axis()));
 
         // Start each outer family around the barycenter of the bodies interior to it.
@@ -233,13 +175,15 @@ final class SolarSystem {
             innerMass = recenter(system);
         }
         place(container, system);
+        Seed sun = system.getFirst();
+        belt.generate(container.getLevel(), SableOrbits.center(sun.body), sun.velocity, sun.mass());
     }
 
     private State addFamily(ServerSubLevelContainer container, List<Seed> system, Orbit orbit, double innerMass) {
         List<Seed> family = family(container, orbit.type);
         double mass = orbit.type.fragment() ? 0 : recenter(family);
         double axis = orbit.elements.axis();
-        double speed = OrbitMath.circularRelativeSpeed(axis * axis, innerMass, mass, OrbitMath.SOLAR_G);
+        double speed = OrbitMath.circularRelativeSpeed(axis * axis, innerMass, mass, OrbitMath.PLANET_G);
         State state = orbit.elements.initial(speed);
         for (Seed seed : family) {
             seed.position.add(state.position());
@@ -280,17 +224,9 @@ final class SolarSystem {
         List<Seed> family = new ArrayList<>();
         Seed planet = create(container, type);
         family.add(planet);
-        if (type.namedAsteroid()) {
-            double spinPeriod = switch (type) {
-                case DIDYMOS -> 180;
-                case BENNU -> -340;
-                case ARROKOTH -> 1280;
-                default -> 420;
-            };
-            planet.spin.set(0, -Math.TAU / spinPeriod, 0);
-        }
         if (type == SATURN) {
             planet.rotation.rotateX(RING_TILT);
+            planet.spin.rotateX(RING_TILT);
             addRing(container, family, 12, 24.5, 0);
             addRing(container, family, 16, 32.5, 0.21);
         }
@@ -306,7 +242,8 @@ final class SolarSystem {
     private void addRing(ServerSubLevelContainer container, List<Seed> family, int count, double radius, double start) {
         for (int i = 0; i < count; i++) {
             Seed ice = create(container, ICE);
-            Elements orbit = new Elements(radius, 0, RING_TILT, start + i * Math.TAU / count, 0, 0);
+            Elements orbit = new Elements(radius * OrbitMath.DISTANCE_SCALE, 0, RING_TILT,
+                    start + i * Math.TAU / count, 0, 0);
             orbit(ice, family.getFirst(), orbit, SATURN);
             family.add(ice);
         }
@@ -314,7 +251,7 @@ final class SolarSystem {
 
     private void orbit(Seed seed, Seed planet, Elements orbit, Celestial host) {
         double radius = orbit.axis();
-        double gravity = OrbitMath.SOLAR_G + host.localGravity(radius * radius);
+        double gravity = OrbitMath.pairGravity(host, typeOf(seed.body)) + host.localGravity(radius * radius);
         double speed = OrbitMath.circularRelativeSpeed(radius * radius, planet.mass(),
                 typeOf(seed.body).fragment() ? 0 : seed.mass(), gravity);
         State state = orbit.initial(speed);
@@ -349,21 +286,23 @@ final class SolarSystem {
         pose.position().set(0, HEIGHT, 0);
         ServerSubLevel body = (ServerSubLevel) container.allocateNewSubLevel(pose);
         register(container, body, type);
-        if (type.side == 0) {
-            var shape = Fragments.shape(type, body.getUniqueId(), type.fragment());
+        if (type == WATER) {
+            WaterPlanet.build(body);
+        } else if (type.side == 0) {
+            var shape = Fragments.shape(type, body.getUniqueId());
             buildFragment(body, shape, Fragments.fullMask(shape.size()));
         } else {
             buildSurface(body, type);
         }
-        return new Seed(body);
+        Seed seed = new Seed(body);
+        seed.spin.y = type.spinRate();
+        return seed;
     }
 
     private void register(ServerSubLevelContainer container, ServerSubLevel body, Celestial type) {
         body.setName(type.id());
-        String prefix = type.fragment() ? EXPANDED_PREFIX : TICKET_PREFIX;
-        container.addForceLoadTicket(body, ORBIT, prefix + type.id());
+        container.addForceLoadTicket(body, ORBIT, type.id());
         members.put(body.getUniqueId(), type);
-        if (type.fragment()) expanded.add(body.getUniqueId());
     }
 
     private static void buildFragment(ServerSubLevel body, List<Fragments.Piece> shape, long pieces) {
@@ -380,9 +319,11 @@ final class SolarSystem {
     void updateBelt(ServerSubLevelContainer container) {
         var level = container.getLevel();
         var pipeline = container.physicsSystem().getPipeline();
+        var sun = sun(container);
+        if (sun != null) belt.advance(level.getGameTime(), SableOrbits.center(sun), sun.getMassTracker().getMass());
         Vector3d anchor = new Vector3d();
         var sleeping = belt.dormant.values().iterator();
-        while (sleeping.hasNext()) {
+        while (!level.players().isEmpty() && sleeping.hasNext()) {
             BeltData.Rock rock = sleeping.next();
             if (!playerWithin(level, rock.anchor(anchor), WAKE_DISTANCE)) continue;
             int free = container.getOccupancy().nextClearBit(0);
@@ -392,8 +333,8 @@ final class SolarSystem {
             pose.position().set(rock.position());
             pose.orientation().set(rock.rotation());
             ServerSubLevel body = (ServerSubLevel) container.allocateSubLevel(rock.id(), free % side, free / side, pose);
-            register(container, body, ASTEROID);
-            buildFragment(body, Fragments.shape(ASTEROID, rock.id(), true), rock.pieces());
+            register(container, body, rock.type());
+            buildFragment(body, Fragments.shape(rock.type(), rock.id()), rock.pieces());
             pose = body.logicalPose();
             pose.rotationPoint().set(body.getMassTracker().getCenterOfMass());
             pose.orientation().set(rock.rotation());
@@ -413,10 +354,10 @@ final class SolarSystem {
         while (awake.hasNext()) {
             var entry = awake.next();
             UUID id = entry.getKey();
-            if (entry.getValue() != ASTEROID || !expanded.contains(id)) continue;
+            Celestial type = entry.getValue();
+            if (!type.belt()) continue;
             if (!(container.getSubLevel(id) instanceof ServerSubLevel body) || body.isRemoved()
                     || body.getMassTracker().isInvalid()) {
-                expanded.remove(id);
                 integrated.remove(id);
                 awake.remove();
                 continue;
@@ -425,20 +366,19 @@ final class SolarSystem {
             Vector3d center = Celestial.center(body, pose, 1);
             if (playerWithin(level, center, SLEEP_DISTANCE)) continue;
             if (container.getAllTickets().get(id).tickets().size() > 1) continue;
-            long pieces = FragmentPieces.mask(body, ASTEROID, true);
-            if (pieces == 0 || !canSleep(body, pieces)) continue;
+            long pieces = FragmentPieces.mask(body, type);
+            if (pieces == 0 || !canSleep(body, type, pieces)) continue;
             Vector3d position = SableOrbits.center(body);
             Vector3d offset = pose.orientation().transformInverse(center.sub(position));
             Vector3d velocity = pipeline.getLinearVelocity(body, new Vector3d());
             Integration state = integrated.remove(id);
             if (state != null) velocity.add(state.remainder);
             Vector3d spin = pipeline.getAngularVelocity(body, new Vector3d());
-            belt.dormant.put(id, new BeltData.Rock(id, position, velocity, new Quaterniond(pose.orientation()),
+            belt.dormant.put(id, new BeltData.Rock(id, type, position, velocity, new Quaterniond(pose.orientation()),
                     spin, offset, pieces));
             belt.setDirty();
-            expanded.remove(id);
             awake.remove();
-            container.removeForceLoadTicket(body, ORBIT, EXPANDED_PREFIX + ASTEROID.id());
+            container.removeForceLoadTicket(body, ORBIT, type.id());
             container.removeSubLevel(body, SubLevelRemovalReason.REMOVED);
         }
     }
@@ -450,11 +390,11 @@ final class SolarSystem {
         return false;
     }
 
-    private static boolean canSleep(ServerSubLevel body, long pieces) {
+    private static boolean canSleep(ServerSubLevel body, Celestial type, long pieces) {
         // A mask represents ordinary mining and restoring the original blocks.
         // Keep plots with other block states, entities or attached bodies in Sable storage.
         var plot = body.getPlot();
-        var shape = Fragments.shape(ASTEROID, body.getUniqueId(), true);
+        var shape = Fragments.shape(type, body.getUniqueId());
         BlockPos anchor = plot.getCenterBlock();
         int[] blocks = {0};
         for (var holder : plot.getLoadedChunks()) {
@@ -508,15 +448,11 @@ final class SolarSystem {
         members.forEach((id, type) -> {
             if (!(container.getSubLevel(id) instanceof ServerSubLevel body) || body.isRemoved()) return;
             Pose3d pose = body.logicalPose();
-            boolean detailedShape = expanded.contains(id);
-            long pieces = type.side == 0 ? FragmentPieces.mask(body, type, detailedShape) : 0;
-            entries.add(new SystemSnapshot.Entry(id, type, Celestial.center(body, pose, Math.max(1, type.side)),
-                    new Quaternionf(pose.orientation()), pieces, detailedShape));
+            int side = type == WATER ? WaterPlanet.side(body) : type.side;
+            long pieces = side == 0 ? FragmentPieces.mask(body, type) : 0;
+            entries.add(new SystemSnapshot.Entry(id, type, Celestial.center(body, pose, Math.max(1, side)),
+                    new Quaternionf(pose.orientation()), pieces, side));
         });
-        for (var rock : dormant()) {
-            entries.add(new SystemSnapshot.Entry(rock.id(), ASTEROID, rock.anchor(new Vector3d()),
-                    new Quaternionf(rock.rotation()), rock.pieces(), true));
-        }
         return new SystemSnapshot(entries);
     }
 }

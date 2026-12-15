@@ -36,7 +36,8 @@ with TemporaryDirectory() as scratch, ZipFile(sable) as z:
     classes = scratch/'classes'
     classes.mkdir()
     subprocess.run([tool('javac'),'--release','21','-proc:none','-encoding','UTF-8','-cp',cp,'-d',str(classes),
-        *(str(f) for f in sorted((project/'src/main/java').rglob('*.java')) if f.name != 'SpaceRenderer.java')], check=True)
+        *(str(f) for f in sorted((project/'src/main/java').rglob('*.java'))
+          if f.name not in {'SpaceRenderer.java', 'SpaceFlightMixin.java'})], check=True)
     subprocess.run([tool('jar'),'--create','--file',str(out),'-C',str(classes),'.',
         '-C',str(project/'src/main/resources'),'.','-C',str(project),'LICENSE'],check=True)
 print(out.name)

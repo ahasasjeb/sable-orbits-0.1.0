@@ -39,7 +39,7 @@ final class OrbitPrediction {
             if (focus == null) return;
             // Estimate a period only to limit overdraw. All positions come from the integration.
             double r2 = position.distanceSquared(focus.position);
-            double gravity = OrbitMath.SOLAR_G;
+            double gravity = OrbitMath.pairGravity(type, focus.type);
             if (focus.gravitySource != null) gravity += focus.gravitySource.localGravity(r2);
             double frequency = Math.sqrt(OrbitMath.gravityFactor(r2, gravity) * (mass + focus.mass));
             double period = Math.TAU / frequency;
@@ -68,11 +68,11 @@ final class OrbitPrediction {
             if (!body.position().isFinite() || !body.velocity().isFinite()) continue;
             Particle particle = new Particle(body);
             particles.add(particle);
-            if (body.type() != null && body.type().fragment()) {
+            if (body.mass() == 0) {
                 fragments.add(particle);
             } else {
                 sources.add(particle);
-                if (body.type() != null) named.put(body.type(), particle);
+                if (body.type() != null && !body.type().fragment()) named.put(body.type(), particle);
             }
         }
         for (Particle particle : particles) {
@@ -96,7 +96,7 @@ final class OrbitPrediction {
                 b.position.sub(a.position, delta);
                 double r2 = delta.lengthSquared();
                 if (r2 < 1e-12) continue;
-                double gravity = OrbitMath.SOLAR_G;
+                double gravity = OrbitMath.pairGravity(a.type, b.type);
                 if (a.gravitySource != null) gravity += a.gravitySource.localGravity(r2);
                 if (b.gravitySource != null) gravity += b.gravitySource.localGravity(r2);
                 double impulse = OrbitMath.impulseFactor(r2, a.mass, b.mass, dt, gravity);
@@ -109,7 +109,7 @@ final class OrbitPrediction {
                 source.position.sub(fragment.position, delta);
                 double r2 = delta.lengthSquared();
                 if (r2 < 1e-12) continue;
-                double gravity = OrbitMath.SOLAR_G;
+                double gravity = OrbitMath.pairGravity(fragment.type, source.type);
                 if (source.gravitySource != null) gravity += source.gravitySource.localGravity(r2);
                 fragment.velocity.fma(dt * OrbitMath.testParticleFactor(r2, source.mass, gravity), delta);
             }

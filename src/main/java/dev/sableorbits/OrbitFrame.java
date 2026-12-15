@@ -65,12 +65,13 @@ record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
                     pipeline.getLinearVelocity(body, new Vector3d())));
         }
         for (var rock : solar.dormant()) {
-            addNearby(fragments, viewer, Celestial.ASTEROID, rock.position(), null, rock);
+            addNearby(fragments, viewer, rock.type(), rock.position(), null, rock);
         }
         for (Nearby fragment : fragments.stream().sorted(Comparator.comparingDouble(Nearby::distance)).toList()) {
             Vector3d velocity = fragment.body == null ? new Vector3d(fragment.rock.velocity())
                     : pipeline.getLinearVelocity(fragment.body, new Vector3d());
-            bodies.add(new Body(fragment.type, 0, new Vector3d(fragment.position), velocity));
+            double mass = fragment.body != null && fragment.type.belt() ? fragment.body.getMassTracker().getMass() : 0;
+            bodies.add(new Body(fragment.type, mass, new Vector3d(fragment.position), velocity));
         }
         return new OrbitFrame(bodies);
     }

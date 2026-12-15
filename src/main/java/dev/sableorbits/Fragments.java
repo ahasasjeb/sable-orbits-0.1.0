@@ -6,7 +6,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -21,8 +20,7 @@ final class Fragments {
     private static final Block[] ROCK = {Blocks.STONE, Blocks.ANDESITE, Blocks.TUFF,
             Blocks.COBBLESTONE, Blocks.DEEPSLATE, Blocks.GRANITE, Blocks.DIORITE};
     private static final Block[] FROST = {Blocks.PACKED_ICE, Blocks.PACKED_ICE, Blocks.BLUE_ICE, Blocks.ICE};
-    private static final int LEGACY_VARIANTS = 16;
-    static final int VARIANTS = 256;
+    private static final int VARIANTS = 256;
     private static final Block[][] PALETTES = {
             {Blocks.BASALT, Blocks.BLACKSTONE, Blocks.DEEPSLATE, Blocks.TUFF},
             {Blocks.STONE, Blocks.ANDESITE, Blocks.COBBLESTONE, Blocks.DIORITE},
@@ -170,12 +168,12 @@ final class Fragments {
                     .....
                     """));
 
-    private static final Map<String, Celestial> FIXED_TICKETS = new HashMap<>();
     private static final Set<Block> MATERIALS = new HashSet<>(List.of(ROCK));
 
     static {
+        for (Block[] palette : PALETTES) MATERIALS.addAll(List.of(palette));
+        MATERIALS.add(Blocks.RAW_IRON_BLOCK);
         FIXED.forEach((type, pieces) -> {
-            FIXED_TICKETS.put(SolarSystem.TICKET_PREFIX + type.id(), type);
             for (Piece piece : pieces) MATERIALS.add(piece.block);
         });
         for (int i = 0; i < VARIANTS; i++) {
@@ -186,12 +184,12 @@ final class Fragments {
         }
     }
 
-    static List<Piece> shape(Celestial type, UUID id, boolean expanded) {
+    static List<Piece> shape(Celestial type, UUID id) {
         if (type.namedAsteroid()) return FIXED.get(type);
-        int variant = Math.floorMod(id.hashCode(), expanded ? VARIANTS : LEGACY_VARIANTS);
+        int variant = Math.floorMod(id.hashCode(), VARIANTS);
         return switch (type) {
             case ICE -> RINGS.get(variant);
-            case ASTEROID -> expanded ? BELT.get(variant) : ROCKS.get(variant);
+            case ASTEROID -> BELT.get(variant);
             case TROJAN -> ROCKS.get(variant).subList(0, 5);
             case KUIPER -> OUTER.get(variant);
             default -> throw new IllegalArgumentException(type.id());
@@ -258,9 +256,7 @@ final class Fragments {
         return List.copyOf(pieces);
     }
 
-    static double naturalMass(String ticket, BlockPos offset, Block block) {
-        Celestial type = FIXED_TICKETS.get(ticket);
-        if (type == null) return 0;
+    static double naturalMass(Celestial type, BlockPos offset, Block block) {
         for (Piece piece : FIXED.get(type)) {
             if (piece.block == block && piece.offset.equals(offset)) {
                 return switch (type) {
