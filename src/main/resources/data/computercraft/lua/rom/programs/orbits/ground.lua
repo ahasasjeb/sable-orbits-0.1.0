@@ -2,6 +2,7 @@
 -- Set orbits.modem true for a physical wireless modem instead of satcom.
 local args = {...}
 local key = assert(table.remove(args, 1), "请输入口令")
+assert(key:match("^%S+$"), "口令中不能包含空白字符")
 local action = assert(table.remove(args, 1), "请输入指令")
 local ch, reply = settings.get("orbits.channel", 4815), 10000 + os.getComputerID() % 40000
 local modem
@@ -33,13 +34,20 @@ local function run()
   if action ~= "download" then print(request(action, table.unpack(args))) return end
   local id, path = assert(args[1]), shell.resolve(assert(args[2], "请输入保存路径"))
   local info = assert(textutils.unserialize(request("photo", id)))
-  assert(info.progress == 100, "曝光尚未完成")
+  assert(type(info) == "table" and info.progress == 100, "曝光尚未完成")
+  -- Radio replies are public. Reject impossible sizes before opening the output file.
+  assert(type(info.bytes) == "number" and info.bytes > 0 and info.bytes <= 64 * 1024 * 1024
+    and info.chunks == math.ceil(info.bytes / 12288), "无效的照片信息")
   assert(not fs.exists(path), "文件已存在")
   local free = fs.getFreeSpace(fs.getDir(path))
   assert(free == "unlimited" or free >= info.bytes, "空间不足")
   local out = assert(fs.open(path, "wb"))
   local ok, err = pcall(function()
-    for i = 1, info.chunks do out.write(request("chunk", id, i)) end
+    for i = 1, info.chunks do
+      local data = request("chunk", id, i)
+      assert(#data == math.min(12288, info.bytes - (i - 1) * 12288), "照片分块大小错误")
+      out.write(data)
+    end
   end)
   out.close()
   if not ok or fs.getSize(path) ~= info.bytes then fs.delete(path) error(err or "传输不完整") end

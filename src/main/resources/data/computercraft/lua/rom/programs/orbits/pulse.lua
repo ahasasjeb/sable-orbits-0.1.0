@@ -7,9 +7,7 @@ if not engine then
 end
 
 local state = engine.status()
-local column = term.getCursorPos()
 print("推进器 " .. state.id)
-term.setCursorPos(column, select(2, term.getCursorPos()))
 if not state.advanced then
   print("请先开启高级模式")
   return

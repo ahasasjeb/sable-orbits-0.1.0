@@ -1,7 +1,7 @@
 -- 每艘船都有自己的程序副本。按 Ctrl+T 停机，喷口会在一秒内关闭。
 -- mission 可选 orbit 绕行、shuttle 往返、impact 撞击、formation 编队。
 -- ports 是目的地列表，speed 是巡航速度，dwell 是每站停留秒数。
-local leg, stay, angle = 1, 0, nil
+local leg, angle, rate, arrived = 1, nil, nil, nil
 local mode = mission == "impact" and "impact" or "orbit"
 local names = {orbit="绕行", shuttle="往返", impact="撞击", formation="编队", transfer="转场"}
 local sizes = {SCOUT="侦察艇", COURIER="运输船", FREIGHTER="货船"}
@@ -41,19 +41,23 @@ end
 
 local step = 0
 while true do
-  local fix = convoy.fix(avoid, ports[leg], mode, angle, speed)
-  local distance = navigate(fix)
-  if mission == "shuttle" then
-    if mode == "transfer" and distance < 6 then
-      mode, stay, angle = "orbit", 0, fix.angle
-    elseif mode == "orbit" then
-      stay = stay + 0.5
-      if angle then angle = angle + fix.rate * 0.5 end
-      if stay >= dwell then
-        leg = leg % #ports + 1
-        mode, angle = "transfer", nil
-      end
+  local phase
+  if mission == "shuttle" and mode == "orbit" then
+    -- sleep 和外设调用都要等服务器调度。用电脑的运行时间计算停留和轨道相位。
+    local now = os.clock()
+    arrived = arrived or now
+    local elapsed = now - arrived
+    if elapsed >= dwell then
+      leg = leg % #ports + 1
+      mode = "transfer"
+    elseif angle then
+      phase = angle + rate * elapsed
     end
+  end
+  local fix = convoy.fix(avoid, ports[leg], mode, phase, speed)
+  local distance = navigate(fix)
+  if mode == "transfer" and distance < 6 then
+    mode, arrived, angle, rate = "orbit", os.clock(), fix.angle, fix.rate
   end
   if step % 10 == 0 then
     local fuel = convoy.fuel()

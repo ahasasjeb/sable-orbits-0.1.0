@@ -1,34 +1,30 @@
-// Test a new Flight Lab preset, or the original downloadable save with -PlegacyLab.
+// Test a fresh Flight Lab world using the shipping preset.
 allprojects {
     layout.buildDirectory = 'build/showcase'
     afterEvaluate {
         if (!project.hasProperty('cc')) throw new GradleException("Use -Pcc for the Flight Lab")
-        sourceSets.main.java.srcDir 'tools/showcase/java'
+        sourceSets.main.java.srcDirs 'tools/test-support/java', 'tools/showcase/java'
         def game = layout.buildDirectory.dir("lab-" + System.currentTimeMillis())
         neoForge.runs.server.gameDirectory.set(game)
         neoForge.runs.server.jvmArgument '-Xmx3G'
         neoForge.runs.server.jvmArgument '-XX:TieredStopAtLevel=1'
+        def cleanWorld = tasks.register("cleanLabWorld", Delete) { delete game }
         tasks.named('runServer').configure {
+            finalizedBy cleanWorld
             doFirst {
                 def dir = game.get().asFile
                 dir.mkdirs()
-                def legacy = project.hasProperty('legacyLab')
-                if (legacy) {
-                    project.copy {
-                        from project.zipTree(project.file('examples/Sable-Orbits-Flight-Lab.zip'))
-                        into dir
-                    }
-                }
                 new File(dir, 'server.properties').text = """level-name=Sable Orbits Flight Lab
 level-type=sable_orbits:flight_lab
 level-seed=12619
 server-ip=127.0.0.1
 server-port=0
-gamemode=${legacy ? 'creative' : 'survival'}
-difficulty=${legacy ? 'peaceful' : 'normal'}
+gamemode=survival
+difficulty=normal
 view-distance=4
 simulation-distance=4
 max-tick-time=300000
+sync-chunk-writes=false
 """
             }
         }

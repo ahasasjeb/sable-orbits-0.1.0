@@ -2,6 +2,7 @@
 """Build a clean Minecraft Java 1.21.1 Flight Lab save. Python 3.10+, no dependencies."""
 from pathlib import Path
 import gzip
+import json
 import struct
 import zipfile
 
@@ -43,23 +44,9 @@ def dat(tag):
     return gzip.compress(b'\x0a\0\0' + nbt(tag)[1], mtime=0)
 
 
-def flat(dimension, biome, layers):
-    return {'type': dimension, 'generator': {'type': 'minecraft:flat', 'settings': {
-        'biome': biome, 'features': False, 'lakes': False, 'structure_overrides': [],
-        'layers': [{'block': 'minecraft:' + name, 'height': count} for name, count in layers]}}}
-
-
 def level():
-    dimensions = {
-        'minecraft:overworld': flat('minecraft:overworld', 'minecraft:plains',
-                                    [('bedrock', 1), ('dirt', 2), ('grass_block', 1)]),
-        'minecraft:the_nether': {'type': 'minecraft:the_nether', 'generator': {
-            'type': 'minecraft:noise', 'settings': 'minecraft:nether',
-            'biome_source': {'type': 'minecraft:multi_noise', 'preset': 'minecraft:nether'}}},
-        'minecraft:the_end': {'type': 'minecraft:the_end', 'generator': {
-            'type': 'minecraft:noise', 'settings': 'minecraft:end', 'biome_source': {'type': 'minecraft:the_end'}}},
-        'sable_orbits:space': flat('sable_orbits:space', 'minecraft:the_void', []),
-    }
+    preset = ROOT / 'src/main/resources/data/sable_orbits/worldgen/world_preset/flight_lab.json'
+    dimensions = json.loads(preset.read_text(encoding='utf-8'))['dimensions']
     return {'Data': {
         'LevelName': FOLDER, 'DataVersion': DATA_VERSION, 'version': 19133,
         'Version': {'Name': '1.21.1', 'Id': DATA_VERSION, 'Snapshot': False, 'Series': 'main'},
@@ -80,9 +67,7 @@ def level():
 def main():
     DEST.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(DEST, 'w') as archive:
-        for name, value in [('level.dat', level()), ('data/sable_orbits_flight_lab.dat',
-                            {'DataVersion': DATA_VERSION, 'data': {'version': 1, 'ready': False}})]:
-            archive.writestr(zipfile.ZipInfo(FOLDER + '/' + name), dat(value))
+        archive.writestr(zipfile.ZipInfo(FOLDER + '/level.dat'), dat(level()))
     print(DEST)
 
 

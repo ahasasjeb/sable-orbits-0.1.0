@@ -1,13 +1,27 @@
-// Opt-in GameTest harness. The vanilla GameTest server builds only the flat
-// preset, so the test resources add the Space dimension to that preset.
+// GameTest loads only the flat preset. Keep the test-only dimensions, classes
+// and CC installation separate from both the release and the other test run.
 allprojects {
-    // Keep the test-only flat preset and GameTest classes out of the release build.
-    layout.buildDirectory = 'build/satellite-tests'
+    def withCC = project.hasProperty('cc')
+    layout.buildDirectory = withCC ? 'build/gametest-cc' : 'build/gametest'
     afterEvaluate {
-        sourceSets.main.java.srcDir 'tools/satellite-test/java'
+        sourceSets.main.java.srcDirs 'tools/test-support/java', 'tools/satellite-test/java'
         sourceSets.main.resources.srcDir 'tools/satellite-test/resources'
-        neoForge.runs.server.gameDirectory.set(layout.projectDirectory.dir(project.hasProperty('cc') ? 'build/satellite-test-cc' : 'build/satellite-test-run'))
+        def game = layout.buildDirectory.dir("world-" + UUID.randomUUID())
+        neoForge.runs.server.gameDirectory.set(game)
         neoForge.runs.server.systemProperty 'neoforge.gameTestServer', 'true'
         neoForge.runs.server.systemProperty 'neoforge.enabledGameTestNamespaces', 'minecraft'
+        neoForge.runs.server.jvmArgument '-Xmx3G'
+        neoForge.runs.server.jvmArgument '-XX:TieredStopAtLevel=1'
+        def cleanWorld = tasks.register('cleanGameTestWorld', Delete) { delete game }
+        tasks.named('runServer').configure {
+            doFirst {
+                def dir = game.get().asFile
+                dir.mkdirs()
+                new File(dir, 'server.properties').text = """level-seed=2
+sync-chunk-writes=false
+"""
+            }
+            finalizedBy cleanWorld
+        }
     }
 }

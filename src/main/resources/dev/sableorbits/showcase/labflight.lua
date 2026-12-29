@@ -1,5 +1,5 @@
 -- Demonstration receiver for the bundled single-player Flight Lab ONLY.
--- It accepts five fixed tasks plus snapshots, never Lua or arbitrary parameters.
+-- It accepts fixed tasks and snapshots, never Lua or arbitrary parameters.
 -- Do not copy this public radio protocol to a shared server.
 if not orbit.isOnboard() then error("请将电脑装到卫星上") end
 local up, down = 42601, 42602
@@ -22,8 +22,10 @@ end
 local function picture(band)
   orbit.attitude("track", "earth")
   local limit = os.clock() + 18
-  repeat sleep(0.25) until aligned() or os.clock() > limit
-  if not aligned() then return "error 镜头仍在转动" end
+  while not aligned() do
+    if os.clock() > limit then return "error 镜头仍在转动" end
+    sleep(0.25)
+  end
   local id = orbit.capture(band, 320, 180, 62)
   local info
   repeat
@@ -62,6 +64,7 @@ while true do
     local nonce, op = msg:match("^lab (%d+) (%a+)$")
     if nonce then
       local ok, response = pcall(perform, op)
+      if not ok and response == "Terminated" then satcom.close(up) return end
       if not ok then
         printError(response)
         response = "error 请检查电量和镜头"
