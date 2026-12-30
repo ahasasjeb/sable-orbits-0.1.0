@@ -171,14 +171,7 @@ public final class Nadir {
 
     @SubscribeEvent
     public void playerTick(PlayerTickEvent.Pre event) {
-        var player = event.getEntity();
-        if (!isSpace(player.level()) || GravityFields.active(player)) return;
-        player.resetFallDistance();
-        if (player.isCreative() && !player.getAbilities().flying) {
-            player.getAbilities().flying = true;
-            player.onUpdateAbilities();
-        }
-        if (player.isFallFlying()) player.stopFallFlying();
+        GravityFields.tickPlayer(event.getEntity());
     }
 
     public static boolean isSpace(Level level) {

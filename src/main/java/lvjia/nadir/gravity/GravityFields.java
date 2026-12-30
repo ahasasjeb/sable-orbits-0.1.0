@@ -1,10 +1,13 @@
 package lvjia.nadir.gravity;
 
+import com.mojang.serialization.Codec;
 import dev.ryanhcode.sable.Sable;
 import lvjia.nadir.Nadir;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.attachment.AttachmentType;
@@ -20,6 +23,9 @@ public final class GravityFields {
             DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, Nadir.ID);
     static final Supplier<AttachmentType<GravityFields>> INDEX = TYPES.register("gravity_fields",
             () -> AttachmentType.builder(GravityFields::new).build());
+    // Player abilities are saved on logout. Persist ownership alongside them, not per level.
+    private static final Supplier<AttachmentType<Boolean>> AUTO_FLIGHT = TYPES.register("vacuum_flight",
+            () -> AttachmentType.builder(() -> false).serialize(Codec.BOOL).build());
 
     private final Long2ObjectOpenHashMap<ArrayList<GravityGenerator>> columns = new Long2ObjectOpenHashMap<>();
     private GravityVolume scanner;
@@ -64,6 +70,31 @@ public final class GravityFields {
 
     public static boolean vacuum(Entity entity) {
         return Nadir.isSpace(entity.level()) && !active(entity);
+    }
+
+    public static void tickPlayer(Player player) {
+        boolean vacuum = vacuum(player);
+        if (player instanceof ServerPlayer server) {
+            var abilities = server.getAbilities();
+            boolean automatic = vacuum && server.isCreative() && server.mayFly();
+            if (automatic && !abilities.flying) {
+                server.setData(AUTO_FLIGHT, true);
+                abilities.flying = true;
+                server.onUpdateAbilities();
+            } else if (!automatic && server.hasData(AUTO_FLIGHT)) {
+                server.removeData(AUTO_FLIGHT);
+                // Return only the flight we switched on, once. Never change mayfly,
+                // spectator flight or an existing flight supplied by the player/another mod.
+                if (server.isCreative() && abilities.flying) {
+                    abilities.flying = false;
+                    server.onUpdateAbilities();
+                }
+            }
+        }
+        if (vacuum) {
+            player.resetFallDistance();
+            if (player.isFallFlying()) player.stopFallFlying();
+        }
     }
 
     public static double apply(Entity entity, double vanilla) {

@@ -13,6 +13,8 @@ abstract class SpaceFlightMixin {
             target = "Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;isAlwaysFlying()Z"), require = 2)
     private boolean keepCreativeFlight(MultiPlayerGameMode mode) {
         LocalPlayer player = (LocalPlayer) (Object) this;
-        return mode.isAlwaysFlying() || player.isCreative() && GravityFields.vacuum(player);
+        // Retain an existing flight, but never start it here. A delayed ship/room
+        // update must not send a new "flying=true" back after the server revoked it.
+        return mode.isAlwaysFlying() || player.getAbilities().flying && player.isCreative() && GravityFields.vacuum(player);
     }
 }
