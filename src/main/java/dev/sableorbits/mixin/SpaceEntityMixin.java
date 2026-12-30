@@ -1,6 +1,6 @@
 package dev.sableorbits.mixin;
 
-import dev.sableorbits.GravityFields;
+import dev.sableorbits.gravity.GravityFields;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;

@@ -65,12 +65,14 @@ with TemporaryDirectory() as scratch:
         ('-unpacked.jar','-slim.jar','-srg.jar','-extra.jar','-fatjar.jar')) and f.name != 'server-1.21.1.jar')
     cp = os.pathsep.join(map(str, dict.fromkeys([*first,*nested,*rest])))
     classes = scratch/'classes'
-    subprocess.run([tool('javac'),'--release','21','-proc:none','-encoding','UTF-8','-cp',cp,'-d',str(classes),
-        *(str(f) for f in sorted((project/'src/main/java').rglob('*.java'))
-          if f.name not in {'SpaceRenderer.java', 'SpaceFlightMixin.java', 'ThrusterClient.java',
-                            'ThrusterScreen.java', 'SatelliteScreen.java', 'ThrusterPonder.java',
-                            'MachineScreen.java', 'GravityScreen.java', 'GravityRenderer.java',
-                            'PhotoRenderer.java', 'TerminalWidgetMixin.java'})], check=True)
+    source = project / 'src/main/java/dev/sableorbits'
+    client_mixins = {'SpaceFlightMixin.java', 'TerminalWidgetMixin.java'}
+    client_suffixes = ('Screen.java', 'Renderer.java', 'Client.java', 'Ponder.java')
+    common = [str(path) for path in sorted(source.rglob('*.java'))
+              if 'client' not in path.relative_to(source).parts
+              and path.name not in client_mixins and not path.name.endswith(client_suffixes)]
+    subprocess.run([tool('javac'), '--release', '21', '-proc:none', '-encoding', 'UTF-8',
+                    '-cp', cp, '-d', str(classes), *common], check=True)
     subprocess.run([tool('jar'),'--create','--file',str(out),'-C',str(classes),'.',
         '-C',str(project/'src/main/resources'),'.','-C',str(project),'LICENSE'],check=True)
 print(out.name)

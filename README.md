@@ -1,6 +1,6 @@
 # Sable Orbits 0.1.0
 
-Minecraft Java 1.21.1 · NeoForge 21.1.265（测试目标）· Sable 2.0.6 · Create 6.0.10 · Java 21。
+Minecraft Java 1.21.1 · NeoForge 21.1.265 起（21.1 系列）· Sable 2.0.6 · Create 6.0.10 · Java 21。
 客户端和服务端的 mods 目录都需要 Sable、机械动力（Create）和本模组。机械动力航空学可选。
 
 ## 进入太阳系
@@ -13,7 +13,7 @@ Minecraft Java 1.21.1 · NeoForge 21.1.265（测试目标）· Sable 2.0.6 · Cr
 /sableorbit system
 ```
 
-太阳系按每个天文单位 375 格换算，初始质心在 (0, 192, 0)。太阳边长 60 格，地球 20 格，土星 38 格。用 `/sableorbit view saturn` 查看土星与冰环，用 `/sableorbit view moon` 查看月球，按 Tab 可选择其他天体。存档和网络协议已更换，请使用新世界，客户端和服务端安装同一版本。
+太阳系按每个天文单位 375 格换算，初始质心在 (0, 192, 0)。太阳边长 60 格，地球 20 格，土星 38 格。用 `/sableorbit view saturn` 查看土星与冰环，用 `/sableorbit view moon` 查看月球，按 Tab 可选择其他天体。请使用新世界，客户端与服务端安装同一版本。本版只读取当前船队航线格式，飞行课只识别专用预设，已有太阳系不会自动补发卫星。升级前请备份存档。
 
 切换到创造模式可以直接在行星和卫星表面搭建，建筑会随天体运动并改变其质量。小行星和环冰由可采掘的原版方块组成。使用下方的组装命令可以创建独立的黑曜石刚体，观察近距离引力扰动或碰撞。
 
@@ -143,12 +143,27 @@ Minecraft Java 1.21.1 · NeoForge 21.1.265（测试目标）· Sable 2.0.6 · Cr
 - 木卫一、二、三按 1∶2∶4 的初始周期设置。地球、火星和木星附近加强近距离引力来维持卫星轨道，水星、金星附近的引力也经过调整，使 L1、L2 位于方形表面之外。这些引力对玩家组装的刚体同样有效。土星环的冰块按稀疏冰粒群折算质量。
 - 玩家组装的刚体在加载期间参与引力。需要持续模拟时使用 `/sableorbit pin <UUID>`。宇宙维度取消默认重力，仅允许结构自带的生物生成。玩家保留原版移动阻力，生存模式靠外力升降，创造模式始终飞行。
 
+## 源码导航
+
+[Java 源码](src/main/java/dev/sableorbits) 的根包只保留模组入口和物品页。单元测试和 GameTest 使用相同的功能包名。
+
+| 目录 | 职责 |
+| --- | --- |
+| `universe` | 创建天体、维护轨道精度与休眠带、计算引力 |
+| `satellite` | 组装、能源、导航、星载 Lua 接口和通信 |
+| `imaging` | 多频段成像、PNG 编码、打印与照片缓存 |
+| `fleet`、`thruster`、`gravity` | 船队航线与驾驶程序、推进器、人工重力设备 |
+| `command`、`network`、`client` | 管理指令、网络快照、远景渲染与轨道预测 |
+| `lab`、`mixin` | 飞行课世界初始化、Minecraft 与依赖模组的运行时挂钩 |
+
+[内置飞控和飞行课 Lua](src/main/resources/dev/sableorbits) 与 [CC 示例程序](src/main/resources/data/computercraft/lua/rom/programs/orbits) 可独立修改。新增设备时将注册、菜单和可选 CC 外设放在对应的功能包中，客户端屏幕和渲染器只在客户端注册。
+
 ## 从源码构建
 
 JDK 21，运行 `./gradlew build`（Windows：`gradlew.bat build`）。产物在 `build/libs`。
 `./gradlew runServer` 或 `./gradlew runClient` 是开发启动入口。第一次下载的依赖来自 NeoForge、Mojang 和 Modrinth。
 `tools/smoke.py` 需要 Python 3 和一套已经安装的 NeoForge 21.1.265 专用服务端。在测试服中完成 EULA 设置，把三个模组放进 mods，再传入一个没有 world 文件夹的测试服务端目录。脚本会创建测试世界，验证两圈和独立组装，再关闭服务端。测试服务器应仅绑定环回地址，勿开放到公网。
 
-`./gradlew build` 包含卫星轨道数值测试。用 `./gradlew -I tools/satellite-test/init.gradle runServer` 在 `build/satellite-test-run` 下运行独立的 NeoForge GameTest，检查重力场、天体存档、遮挡、卫星生成、菜单、网络快照和扩建后的修轨。加上 `-Pcc` 运行带 CC: Tweaked 和 CC: Sable 的跨维度联测。该初始化脚本只用于测试，发布时运行 `./gradlew clean build`。
+`./gradlew build` 包含卫星轨道数值测试。用 `./gradlew --no-configuration-cache -I tools/satellite-test/init.gradle runServer` 在独立临时世界中运行 NeoForge GameTest，检查重力场、天体存档、遮挡、卫星生成、菜单、网络快照和扩建后的修轨。加上 `-Pcc` 运行带 CC: Tweaked 和 CC: Sable 的跨维度联测。两个环境分别使用 `build/gametest` 和 `build/gametest-cc`，每次结束后清理本次测试的世界。发布时运行 `./gradlew clean build`。
 
 如果已安装同版本专用服，也可以用 `JAVA_HOME=/path/to/jdk21 python3 tools/build-from-server.py /path/to/server` 编译专用服版本。脚本缺少对应 CC 编译依赖时会从 Modrinth 下载并校验。包含宇宙渲染器的双端 JAR 使用 Gradle 构建。

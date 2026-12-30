@@ -6,7 +6,7 @@ import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelData;
 import dev.ryanhcode.sable.sublevel.storage.serialization.SubLevelSerializer;
 import dev.ryanhcode.sable.util.SableNBTUtils;
 import dev.sableorbits.SableOrbits;
-import dev.sableorbits.OrbitPrecision;
+import dev.sableorbits.universe.OrbitPrecision;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;

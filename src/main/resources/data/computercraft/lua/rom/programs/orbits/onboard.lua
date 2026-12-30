@@ -4,7 +4,8 @@
 assert(orbit.isOnboard(), "请把电脑装到卫星上")
 local authorize = assert(loadfile("/uplink.lua"))()
 assert(type(authorize) == "function", "请先编写 /uplink.lua")
-local channel = tonumber(...) or 4815
+local arg = ...
+local channel = arg and assert(tonumber(arg), "频道必须是数字") or 4815
 local commands = {
   status = orbit.telemetry, inspect = orbit.inspect,
   power = orbit.power, plan = orbit.plan, relative = orbit.relative, link = satcom.link,
@@ -16,8 +17,9 @@ local commands = {
   capture = orbit.capture, photo = orbit.photo, chunk = orbit.readPhoto,
 }
 local function process(ch, reply, text, link)
+  if type(text) ~= "string" or #text > 512 then return end
   local id, token, action, rest = text:match("^(%d+) (%S+) (%w+)%s*(.*)$")
-  if not commands[action] or #text > 512 then return end
+  if not commands[action] then return end
   local args = {}
   for word in rest:gmatch("%S+") do args[#args + 1] = tonumber(word) or word end
   if authorize(ch, reply, token, action, args, link) ~= true then return end
