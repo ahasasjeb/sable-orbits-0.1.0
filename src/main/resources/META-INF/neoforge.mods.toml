@@ -14,7 +14,7 @@ config="sable_orbits.mixins.json"
 [[dependencies.sable_orbits]]
 modId="neoforge"
 type="required"
-versionRange="[21.1.228,21.2)"
+versionRange="[21.1.265,21.2)"
 ordering="NONE"
 side="BOTH"
 
@@ -42,6 +42,6 @@ side="BOTH"
 [[dependencies.sable_orbits]]
 modId="computercraft"
 type="optional"
-versionRange="[1.117.1,)"
+versionRange="[1.123.0,)"
 ordering="AFTER"
 side="BOTH"

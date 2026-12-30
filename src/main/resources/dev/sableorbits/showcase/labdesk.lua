@@ -8,7 +8,7 @@ local labels = {
   status="遥测", ellipse="椭圆轨道", optical="光学", infrared="红外",
   ultraviolet="紫外", depth="深度", reset="恢复圆轨道"
 }
-local pending, timeout, retry, preview
+local pending, operation, timeout, retry, preview
 local paper = colors.white
 local accent = term.isColor() and colors.cyan or paper
 local orange = term.isColor() and colors.orange or paper
@@ -38,6 +38,7 @@ local function menu(note)
 end
 
 local function ask(op)
+  operation = op
   pending = tostring(math.random(1, 9999999))
   local ok = pcall(satcom.transmit, up, down, "lab " .. pending .. " " .. op)
   menu(ok and "  等待卫星回应  " .. labels[op] or "  发送失败")
@@ -46,7 +47,7 @@ end
 
 local function show(text)
   local code, data = text:match("^(%a+) (.+)$")
-  if code == "status" then
+  if code == "status" and operation == "status" then
     local mode, height, mass, charge, capacity, watts, light =
       data:match("^(%a+) ([%d.-]+) ([%d.]+) (%d+) (%d+) ([%d.]+) (%a+)$")
     if not light then return end
@@ -55,23 +56,30 @@ local function show(text)
     line(15, "  电量  " .. charge .. " / " .. capacity .. " J")
     line(16, "  发电  " .. watts .. " W   " .. (light == "SUN" and "日照" or "阴影"), accent)
     if os.getComputerLabel() ~= "Lab linked" then os.setComputerLabel("Lab linked") end
-  elseif code == "image" then
+  elseif code == "image" and operation ~= "status" and operation ~= "ellipse" and operation ~= "reset" then
     local band, id, rows = data:match("^(%a+) (%d+) ([0-9a-f ]+)$")
-    if not rows then return end
+    -- Reject unrelated or truncated frames before clearing the user's display.
+    if not rows or not labels[band] or band ~= operation then return end
+    local frame = {}
+    for row in rows:gmatch("[0-9a-f]+") do
+      if #frame >= 18 or #row ~= 48 then return end
+      frame[#frame + 1] = row
+    end
+    if #frame ~= 18 then return end
     preview = true
     term.clear()
-    local y = 1
-    for row in rows:gmatch("[0-9a-f]+") do
-      if y > 18 or #row > 48 then break end
+    for y, row in ipairs(frame) do
       term.setCursorPos(2, y)
       term.blit((" "):rep(#row), row, row)
-      y = y + 1
     end
     line(19, "  " .. labels[band] .. " #" .. id .. "  右侧打印  数字键返回", accent)
     os.setComputerLabel("Lab photo")
-  elseif code == "notice" or code == "error" then
+  elseif code == "error" or (code == "notice" and (operation == "ellipse" or operation == "reset")) then
     menu("  " .. data)
+  else
+    return
   end
+  return true
 end
 
 satcom.open(down)
@@ -90,7 +98,7 @@ while true do
       pending = nil
       menu(a == "7" and "  推进器测试" or "  重力测试")
       term.setCursorPos(3, 14)
-      shell.run("rom/programs/orbits/" .. (a == "7" and "pulse" or "jump"))
+      shell.run(a == "7" and "/pulse.lua" or "/jump.lua")
     elseif buttons[a] then
       ask(buttons[a])
     end
@@ -102,9 +110,8 @@ while true do
     menu("  无回应  按 1 重试")
   elseif event == "satcom_message" and a == down and b == up and pending and type(msg) == "string" then
     local seq, payload = msg:match("^(%d+) (.+)$")
-    if seq == pending then
+    if seq == pending and show(payload) then
       pending, retry = nil, nil
-      show(payload)
     end
   end
 end

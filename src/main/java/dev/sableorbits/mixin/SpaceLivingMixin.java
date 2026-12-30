@@ -1,6 +1,6 @@
 package dev.sableorbits.mixin;
 
-import dev.sableorbits.GravityFields;
+import dev.sableorbits.gravity.GravityFields;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;

@@ -8,11 +8,13 @@ local function aligned()
   return (x*t.forward.x + y*t.forward.y + z*t.forward.z) > math.sqrt(x*x+y*y+z*z)*0.999
 end
 local timeout = os.clock() + 30
-repeat sleep(0.25) until aligned() or os.clock() > timeout
-assert(aligned(), "未能对准目标")
+while not aligned() do
+  assert(os.clock() <= timeout, "未能对准目标")
+  sleep(0.25)
+end
 local id = orbit.capture(band or "optical", tonumber(w) or 640, tonumber(h) or 360, tonumber(fov) or 60)
 local info
-repeat info = orbit.photo(id) sleep(0.2) until info.progress == 100
+repeat sleep(0.2) info = orbit.photo(id) until info.progress == 100
 term.clear()
 for y, row in ipairs(info.preview) do
   term.setCursorPos(1,y)

@@ -1,6 +1,6 @@
 # 卫星飞控与 CC 电脑
 
-支持 Minecraft 1.21.1 NeoForge。普通玩家无需安装电脑模组。要编程，请两端安装 CC: Tweaked，联测版本为 1.123.0。可选装 CC: Sable 1.3.4，继续使用它的 `sublevel` 等 API。本模组提供 `orbit`、`satcom`、[船载导航](fleet.md) 和两类外设 `orbit_thruster`、[`orbit_gravity`](gravity.md)。刚接触 CC 的玩家可以先打开[飞行课示例世界](example.md)。
+支持 Minecraft 1.21.1 NeoForge。普通玩家无需安装电脑模组。要编程，请两端安装 CC: Tweaked，最低支持 1.123.0。可选装 CC: Sable 1.3.4，继续使用它的 `sublevel` 等 API。本模组提供 `orbit`、`satcom`、[船载导航](fleet.md) 和两类外设 `orbit_thruster`、[`orbit_gravity`](gravity.md)。刚接触 CC 的玩家可以先打开[飞行课示例世界](example.md)。
 
 ## 第一次读数
 

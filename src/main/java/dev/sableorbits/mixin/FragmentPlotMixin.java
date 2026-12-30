@@ -1,8 +1,8 @@
 package dev.sableorbits.mixin;
 
 import dev.ryanhcode.sable.sublevel.plot.ServerLevelPlot;
-import dev.sableorbits.FragmentPieces;
-import dev.sableorbits.OrbitPrecision;
+import dev.sableorbits.universe.FragmentPieces;
+import dev.sableorbits.universe.OrbitPrecision;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
