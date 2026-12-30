@@ -157,7 +157,9 @@ final class CameraQueue implements AutoCloseable {
                 Map.entry("stage", photo != null ? "ready" : position == 0 ? "rendering" : "queued"),
                 Map.entry("queuePosition", position), Map.entry("progress", photo == null ? job.frame.progress : 100),
                 Map.entry("bytes", bytes), Map.entry("chunks", (bytes + CHUNK - 1) / CHUNK),
-                Map.entry("preview", photo == null ? List.of() : photo.preview()));
+                Map.entry("preview", photo == null ? List.of() : photo.preview()),
+                Map.entry("horizontalFov", job.frame.fov), Map.entry("eye", job.frame.eye()),
+                Map.entry("forward", job.frame.forward()), Map.entry("up", job.frame.up()), Map.entry("right", job.frame.right()));
     }
 
     synchronized byte[] read(Album album, int id, int index) {
@@ -166,6 +168,19 @@ final class CameraQueue implements AutoCloseable {
         byte[] png = photo.png();
         if (index < 1 || index > (png.length + CHUNK - 1) / CHUNK) throw new IllegalArgumentException("Invalid chunk index");
         return Arrays.copyOfRange(png, (index - 1) * CHUNK, Math.min(png.length, index * CHUNK));
+    }
+
+    byte[] readPixels(Album album, int id, int x, int y, int w, int h) {
+        final Job job;
+        final CameraFrame.Photo photo;
+        synchronized (this) {
+            job = find(album, id);
+            photo = job.photo;
+            if (photo == null) throw new IllegalArgumentException("Exposure in progress");
+        }
+        // Decoding touches at most 79 scanlines, using the existing immutable PNG bytes.
+        // Do not hold the queue lock while inflating; the worker can publish other photos.
+        return PngPixels.read(photo.png(), photo.rowOffsets(), job.frame.width, job.frame.height, x, y, w, h);
     }
 
     private void cancel(Job job) {

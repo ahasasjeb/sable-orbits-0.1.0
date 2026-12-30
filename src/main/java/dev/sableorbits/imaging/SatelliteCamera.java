@@ -18,6 +18,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import org.joml.Quaterniond;
+import dev.ryanhcode.sable.companion.math.Pose3dc;
 import org.joml.Vector3d;
 
 import java.util.IdentityHashMap;
@@ -96,8 +97,22 @@ public final class SatelliteCamera {
         return lastPrint;
     }
 
+    public static Vector3d eye(ServerSubLevel body) {
+        return eye(body, body.logicalPose());
+    }
+
+    private static Vector3d eye(ServerSubLevel body, Pose3dc pose) {
+        return Celestial.center(body, pose, 1)
+                .add(pose.orientation().transform(new Vector3d(-3.5, 3.5, -7).div(16)));
+    }
+
     public int capture(SolarSystem solar, ServerSubLevelContainer container, ServerSubLevel body,
                        CameraFrame.Band band, int w, int h, double fov) {
+        return capture(solar, container, body, band, w, h, fov, null);
+    }
+
+    public int capture(SolarSystem solar, ServerSubLevelContainer container, ServerSubLevel body,
+                       CameraFrame.Band band, int w, int h, double fov, Vector3d centerTarget) {
         var level = container.getLevel();
         long now = level.getGameTime();
         if (lastTick != Long.MIN_VALUE && now >= lastTick && now - lastTick < 20)
@@ -106,11 +121,12 @@ public final class SatelliteCamera {
         long budget = service.captureBudget();
         var pose = body.logicalPose();
         var rotation = new Quaterniond(pose.orientation());
-        var eye = Celestial.center(body, pose, 1)
-                .add(rotation.transform(new Vector3d(-3.5, 3.5, -7).div(16)));
+        var eye = eye(body, pose);
         var sun = solar.sun(container);
         var exposure = new CameraFrame(band, w, h, fov, eye, rotation,
                 sun == null ? new Vector3d() : SableOrbits.center(sun));
+        if (centerTarget != null && !exposure.centered(centerTarget))
+            throw new IllegalArgumentException("Camera target not centered");
         var scene = SceneCapture.capture(solar, container, body, eye, rotation, w, h, fov, budget);
         int id = serial == Integer.MAX_VALUE ? 1 : serial + 1;
         service.submit(album, id, now, exposure, scene.estimatedBytes(), () -> exposure.render(scene.geometry()));
@@ -128,6 +144,10 @@ public final class SatelliteCamera {
 
     public Map<String, Object> status(int id) { return active().status(album, id); }
     public byte[] read(int id, int index) { return active().read(album, id, index); }
+
+    public byte[] readPixels(int id, int x, int y, int w, int h) {
+        return active().readPixels(album, id, x, y, w, h);
+    }
 
     public void discard() {
         if (queue != null) queue.discard(album);

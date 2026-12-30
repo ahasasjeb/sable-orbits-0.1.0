@@ -212,6 +212,20 @@ public final class SolarSystem {
         return contact(body, container.physicsSystem().getPipeline());
     }
 
+    /** Geometry reference known to the simulated navigation sensors, not inferred from a photograph. */
+    public Vector3d opticalCenter(ServerSubLevelContainer container, Contact contact) {
+        var rock = belt.dormant.get(contact.id());
+        if (rock != null) return rock.anchor(new Vector3d());
+        if (container.getSubLevel(contact.id()) instanceof ServerSubLevel body && !body.isRemoved()) {
+            var type = typeOf(body);
+            if (type != null) {
+                int side = type == WATER ? WaterPlanet.side(body) : type.side;
+                return Celestial.center(body, body.logicalPose(), Math.max(1, side));
+            }
+        }
+        return new Vector3d(contact.center());
+    }
+
     private Contact contact(ServerSubLevel body, PhysicsPipeline pipeline) {
         if (body.isRemoved() || body.getMassTracker().isInvalid()) return null;
         Celestial type = typeOf(body);
