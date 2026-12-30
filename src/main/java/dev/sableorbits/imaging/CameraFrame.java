@@ -25,9 +25,11 @@ public final class CameraFrame {
     // Face order: front (+Z), right (+X), back (-Z), left (-X), top (+Y), bottom (-Y).
     public static final int ALL_FACES = 0x3f;
 
-    /** Geometry in the immutable exposure. Opacity applies to each visible surface. */
+    /** Geometry in the immutable exposure. Opacity applies to each visible surface.
+     * Thermal emission is a separate game-only infrared signal, never a star/UV/optical flag.
+     */
     public record Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint,
-                       boolean star, float opacity, int faces) {
+                       boolean star, float opacity, int faces, float thermal) {
         public Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint, boolean star) {
             this(center, rotation, half, row, tint, star, 1, ALL_FACES);
         }
@@ -36,8 +38,13 @@ public final class CameraFrame {
             this(center, rotation, half, row, tint, star, opacity, ALL_FACES);
         }
 
+        public Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint, boolean star,
+                    float opacity, int faces) {
+            this(center, rotation, half, row, tint, star, opacity, faces, star ? 1 : 0);
+        }
+
         public Cube {
-            if (!(opacity >= 0 && opacity <= 1) || (faces & ~ALL_FACES) != 0)
+            if (!(opacity >= 0 && opacity <= 1) || (faces & ~ALL_FACES) != 0 || !(thermal >= 0 && thermal <= 1))
                 throw new IllegalArgumentException("Invalid camera surface");
         }
     }
@@ -400,8 +407,9 @@ public final class CameraFrame {
             // day/night light is directional, even for a distant loaded structure.
             var direction = background.space ? view.transform(sun.sub(cube.center, new Vector3d()))
                     : view.transform(skySun, new Vector3d());
-            light = cube.star ? 1 : direction.lengthSquared() > 0 ? Math.max(0, normal.dot(direction.normalize())) : 0;
-            solidColour = cube.row < 0 && band != Band.DEPTH ? shade(cube.tint, light, cube.star, 0, 0, 0) : 0;
+            light = direction.lengthSquared() > 0 ? Math.max(0, normal.dot(direction.normalize())) : 0;
+            solidColour = cube.row < 0 && band != Band.DEPTH
+                    ? shade(cube.tint, light, cube.star, cube.thermal, 0, 0, 0) : 0;
             if (!doubleSided && plane >= 0) return;
             boolean behind = false, visible = false;
             for (int i : order) {
@@ -449,7 +457,7 @@ public final class CameraFrame {
                         colour = solidColour;
                     } else {
                         int rgb = cube.row < 0 ? cube.tint : Atlas.BODIES.sample(index, cube.row, a, b);
-                        colour = shade(rgb, light, cube.star, t, dx, dy);
+                        colour = shade(rgb, light, cube.star, cube.thermal, t, dx, dy);
                     }
                     if (samples != null) {
                         if (!samples.add(k, (float) t, colour, cube.opacity)) return false;
@@ -463,15 +471,21 @@ public final class CameraFrame {
         }
     }
 
-    private int shade(int rgb, double light, boolean star, double t, double x, double y) {
+    private int shade(int rgb, double light, boolean star, float thermal, double t, double x, double y) {
         int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
         double intensity = star ? 1 : background.ambient + background.diffuse * light;
         return switch (band) {
             case OPTICAL -> (int) (r * intensity) << 16 | (int) (g * intensity) << 8 | (int) (b * intensity);
             case INFRARED -> {
-                double heat = star ? 1 : (0.15 + 0.52 * light + 0.3 * r / 255);
-                yield (int) Math.min(255, 480 * heat) << 16 | (int) (255 * heat * heat) << 8
-                        | (int) (star ? 255 : 115 * (1 - heat));
+                // Pseudo-colour, not thermometry. Keep the original reflected-light/red
+                // baseline in space, account for weather/daylight in ordinary dimensions,
+                // then raise the independent emission signal towards hot white.
+                if (thermal == 1) yield 0xffffff;
+                double irradiance = background.space ? light : light * background.diffuse;
+                double base = 0.15 + 0.52 * irradiance + 0.3 * r / 255;
+                double heat = base + (1 - base) * thermal;
+                int blue = (int) Math.min(255, 115 * (1 - heat) + 255 * (double) thermal);
+                yield (int) Math.min(255, 480 * heat) << 16 | (int) (255 * heat * heat) << 8 | blue;
             }
             case ULTRAVIOLET -> {
                 int flux = (int) ((star ? 255 : b * 0.75 + g * 0.25) * intensity);

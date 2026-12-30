@@ -61,7 +61,7 @@ final class SectionFaces {
                 }
                 var m = tile.material;
                 out.add(new CameraFrame.Cube(pose.world(x, y, z), pose.rotation, pose.half(hx, hy, hz),
-                        -1, m.color(), m.luminous(), m.opacity(), 1 << face));
+                        -1, m.color(), m.luminous(), m.opacity(), 1 << face, m.thermal()));
             }
         }
         any = false;

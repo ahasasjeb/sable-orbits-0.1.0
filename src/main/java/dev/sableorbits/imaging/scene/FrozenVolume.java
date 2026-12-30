@@ -4,16 +4,19 @@ import dev.sableorbits.satellite.SatelliteBlock;
 import dev.sableorbits.imaging.CameraFrame;
 import dev.sableorbits.satellite.SolarTracking;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
@@ -31,6 +34,7 @@ final class FrozenVolume implements BlockGetter {
     private final Quaterniond left, right;
     private final Long2ObjectOpenHashMap<Section> sections = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<BlockAppearance> sampled = new Long2ObjectOpenHashMap<>();
+    private final Long2ByteOpenHashMap sampledFluidLight = new Long2ByteOpenHashMap();
     private static final Quaterniond IDENTITY = new Quaterniond();
     private static final Vector3d ZERO = new Vector3d(), HINGE = new Vector3d(.5, SolarTracking.HEIGHT, .5);
     private static final BlockAppearance.Material WATER = new BlockAppearance.Material(0x3e79c7, .36f, false);
@@ -46,7 +50,16 @@ final class FrozenVolume implements BlockGetter {
         this.right = right;
     }
     boolean empty() { return sections.isEmpty(); }
-    void capture(LevelChunk chunk, SceneView view, BlockGetter loaded, SceneCapture.Budget budget) {
+    // Vanilla water/lava use uniform FluidType light levels. Other fluids may
+    // override the level-aware NeoForge API, so capture those values on the
+    // shutter thread too. This avoids revisiting every vanilla water block.
+    private static boolean needsFluidSample(FluidState fluid) {
+        var type = fluid.getType();
+        return !fluid.isEmpty() && type != Fluids.WATER && type != Fluids.FLOWING_WATER
+                && type != Fluids.LAVA && type != Fluids.FLOWING_LAVA;
+    }
+
+    void capture(LevelChunk chunk, SceneView view, BlockAndTintGetter loaded, SceneCapture.Budget budget) {
         int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ();
         var live = chunk.getSections();
         for (int i = 0; i < live.length; i++) {
@@ -61,16 +74,27 @@ final class FrozenVolume implements BlockGetter {
             budget.add(1024L + 4L * states.getSerializedSize());
             sections.put(SectionPos.asLong(x0 >> 4, y0 >> 4, z0 >> 4),
                     new Section(x0, y0, z0, states.copy()));
-            if (!section.maybeHas(BlockAppearance::needsShutterSample)) continue;
+            if (!section.maybeHas(state -> BlockAppearance.needsShutterSample(state)
+                    || needsFluidSample(state.getFluidState()))) continue;
             var pos = new BlockPos.MutableBlockPos();
             for (int j = 0; j < 4096; j++) {
                 int x = j & 15, y = j >> 8, z = j >> 4 & 15;
                 var state = states.get(x,y,z);
-                if (!BlockAppearance.needsShutterSample(state)) continue;
+                boolean shape = BlockAppearance.needsShutterSample(state);
+                var fluid = state.getFluidState();
+                boolean fluidLight = needsFluidSample(fluid);
+                if (!shape && !fluidLight) continue;
                 pos.set(x0 + x, y0 + y, z0 + z);
-                var appearance = BlockAppearance.sample(state, loaded, pos);
-                budget.add(256L + 96L * appearance.boxes().size());
-                sampled.put(pos.asLong(), appearance);
+                if (shape) {
+                    var appearance = BlockAppearance.sample(state, loaded, pos);
+                    budget.add(256L + 96L * appearance.boxes().size());
+                    sampled.put(pos.asLong(), appearance);
+                }
+                if (fluidLight) {
+                    int emission = fluid.getFluidType().getLightLevel(fluid, loaded, pos);
+                    budget.add(48);
+                    sampledFluidLight.put(pos.asLong(), (byte) Math.clamp(emission, 0, 15));
+                }
             }
         }
     }
@@ -103,21 +127,21 @@ final class FrozenVolume implements BlockGetter {
     private boolean hardware(BlockState state) {
         return SatelliteBlock.isCore(state) || SatelliteBlock.isWing(state);
     }
-    private void hardware(BlockState state, BlockPos pos, List<CameraFrame.Cube> out) {
+    private void hardware(BlockState state, BlockPos pos, List<CameraFrame.Cube> out, float thermal) {
         var origin = new Vector3d(pos.getX(), pos.getY(), pos.getZ());
         if (SatelliteBlock.isCore(state)) {
-            CameraHardware.emit(CameraHardware.CORE, pose, origin, IDENTITY, ZERO, out);
+            CameraHardware.emit(CameraHardware.CORE, pose, origin, IDENTITY, ZERO, out, thermal);
         } else {
-            CameraHardware.emit(CameraHardware.MOUNT, pose, origin, IDENTITY, ZERO, out);
+            CameraHardware.emit(CameraHardware.MOUNT, pose, origin, IDENTITY, ZERO, out, thermal);
             if (kit != null && pos.getY() == kit.getY() && pos.getZ() == kit.getZ()) {
                 int wing = pos.getX() - kit.getX();
                 if (wing == -1 || wing == 1)
-                    CameraHardware.emit(CameraHardware.WING, pose, origin, wing < 0 ? left : right, HINGE, out);
+                    CameraHardware.emit(CameraHardware.WING, pose, origin, wing < 0 ? left : right, HINGE, out, thermal);
             }
         }
     }
 
-    void mesh(List<CameraFrame.Cube> out) {
+    void mesh(List<CameraFrame.Cube> out, boolean infrared) {
         var cache = new IdentityHashMap<BlockState,BlockAppearance>();
         var tiles = new java.util.HashMap<SectionFaces.Tile,SectionFaces.Tile>();
         var planar = new SectionFaces();
@@ -132,14 +156,14 @@ final class FrozenVolume implements BlockGetter {
                 pos.set(s.x + x, s.y + y, s.z + z);
                 var fluid = state.getFluidState();
                 boolean kitPart = hardware(state);
-                if (kitPart) hardware(state, pos, out);
-                var look = kitPart ? BlockAppearance.NONE : appearance(state, pos, cache);
+                var actual = appearance(state, pos, cache);
+                if (kitPart) hardware(state, pos, out, infrared ? actual.material().thermal() : 0);
+                var look = kitPart ? BlockAppearance.NONE : actual;
                 if (look == BlockAppearance.NONE && fluid.isEmpty()) continue;
                 // Waterlogged stairs and fences carry both solid and fluid faces.
                 boolean hasFluid = !look.full() && !fluid.isEmpty();
                 float height = hasFluid ? fluidHeight(fluid, pos) : 0;
-                var mat = !hasFluid ? null : fluid.is(FluidTags.WATER) ? WATER
-                        : fluid.is(FluidTags.LAVA) ? LAVA : OTHER_FLUID;
+                var mat = hasFluid ? fluidMaterial(fluid, pos, infrared) : null;
                 int exposed = 0;
                 for (int face = 0; face < 6; face++) {
                     neighbor.set(pos.getX() + SectionFaces.DX[face], pos.getY() + SectionFaces.DY[face],
@@ -159,22 +183,43 @@ final class FrozenVolume implements BlockGetter {
                         }
                     }
                 }
+                // Do not let different thermal values split non-IR surfaces into
+                // different greedy rectangles and perturb their lighting/occlusion.
+                int nozzle = infrared ? look.nozzleMask() : 0;
+                var normal = infrared ? look.material() : look.material().withThermal(0);
                 if (look.full()) {
-                    tile(planar, tiles, exposed, x, y, z, look.material(), 1);
+                    tile(planar, tiles, exposed & ~nozzle, x, y, z, normal, 1);
+                    tile(planar, tiles, exposed & nozzle, x, y, z, look.nozzleMaterial(), 1);
                 } else {
                     for (var b : look.boxes()) {
                         int mask = exposed | interior(b);
-                        if (mask == 0) continue;
-                        out.add(new CameraFrame.Cube(pose.world(pos.getX() + (b.minX + b.maxX) * .5,
-                                pos.getY() + (b.minY + b.maxY) * .5, pos.getZ() + (b.minZ + b.maxZ) * .5),
-                                pose.rotation, pose.half(b.getXsize() * .5, b.getYsize() * .5, b.getZsize() * .5),
-                                -1, look.material().color(), look.material().luminous(), look.material().opacity(), mask));
+                        emitBlockBox(out, pos, b, mask & ~nozzle, normal);
+                        emitBlockBox(out, pos, b, mask & nozzle, look.nozzleMaterial());
                     }
                 }
             }
             planar.flush(s.x, s.y, s.z, pose, out);
         }
     }
+    private BlockAppearance.Material fluidMaterial(FluidState fluid, BlockPos pos, boolean infrared) {
+        var material = fluid.is(FluidTags.WATER) ? WATER : fluid.is(FluidTags.LAVA) ? LAVA : OTHER_FLUID;
+        if (!infrared) return material.withThermal(0);
+        // Only the static vanilla FluidType values are queried here; modded
+        // level-aware light was frozen before the worker received the snapshot.
+        int emission = needsFluidSample(fluid) ? sampledFluidLight.get(pos.asLong())
+                : fluid.getFluidType().getLightLevel();
+        return material.withThermal(BlockAppearance.fromLight(emission));
+    }
+
+    private void emitBlockBox(List<CameraFrame.Cube> out, BlockPos pos, AABB b, int mask,
+                              BlockAppearance.Material m) {
+        if (mask == 0) return;
+        out.add(new CameraFrame.Cube(pose.world(pos.getX() + (b.minX + b.maxX) * .5,
+                        pos.getY() + (b.minY + b.maxY) * .5, pos.getZ() + (b.minZ + b.maxZ) * .5),
+                pose.rotation, pose.half(b.getXsize() * .5, b.getYsize() * .5, b.getZsize() * .5),
+                -1, m.color(), m.luminous(), m.opacity(), mask, m.thermal()));
+    }
+
     private static int interior(AABB box) {
         return (box.maxZ < 1 ? 1 : 0) | (box.maxX < 1 ? 2 : 0) | (box.minZ > 0 ? 4 : 0)
                 | (box.minX > 0 ? 8 : 0) | (box.maxY < 1 ? 16 : 0) | (box.minY > 0 ? 32 : 0);

@@ -137,7 +137,7 @@ public class Camera {
         var scene = SceneCapture.capture(level, solar, container, frozenEye, frozenRotation, w, h, fov, budget);
         var exposure = new CameraFrame(band, w, h, fov, frozenEye, frozenRotation, scene.light(), scene.background());
         int id = serial == Integer.MAX_VALUE ? 1 : serial + 1;
-        service.submit(album, id, now, exposure, scene.estimatedBytes(), () -> exposure.render(scene.geometry()));
+        service.submit(album, id, now, exposure, scene.estimatedBytes(), () -> exposure.render(scene.geometry(band)));
         // Only accepted exposures occupy an ID, start a cooldown or incur the caller's power charge.
         queue = service;
         serial = id;
