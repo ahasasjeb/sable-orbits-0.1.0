@@ -108,6 +108,10 @@ final class FrozenVolume implements BlockGetter {
         return s == null ? Blocks.AIR.defaultBlockState() : s.states.get(x & 15, y & 15, z & 15);
     }
 
+    static boolean inSection(int x, int y, int z) {
+        return ((x | y | z) & ~15) == 0;
+    }
+
     private BlockAppearance appearance(BlockState state, BlockPos pos, Map<BlockState,BlockAppearance> cache) {
         if (BlockAppearance.needsShutterSample(state)) {
             var s = sampled.get(pos.asLong());
@@ -166,9 +170,11 @@ final class FrozenVolume implements BlockGetter {
                 var mat = hasFluid ? fluidMaterial(fluid, pos, infrared) : null;
                 int exposed = 0;
                 for (int face = 0; face < 6; face++) {
-                    neighbor.set(pos.getX() + SectionFaces.DX[face], pos.getY() + SectionFaces.DY[face],
-                            pos.getZ() + SectionFaces.DZ[face]);
-                    var other = getBlockState(neighbor);
+                    int nx = x + SectionFaces.DX[face], ny = y + SectionFaces.DY[face], nz = z + SectionFaces.DZ[face];
+                    neighbor.set(s.x + nx, s.y + ny, s.z + nz);
+                    // Bypass the section map only for a neighbour in this frozen palette.
+                    // Keep absolute coordinates for dynamic appearance and fluid queries.
+                    var other = inSection(nx, ny, nz) ? s.states.get(nx, ny, nz) : getBlockState(neighbor);
                     var next = hardware(other) ? BlockAppearance.NONE : appearance(other, neighbor, cache);
                     boolean opaque = next.full() && next.material().opacity() == 1;
                     if (!opaque && !(look.full() && next.full() && state == other)) exposed |= 1 << face;

@@ -33,6 +33,78 @@ public final class BeltData extends SavedData {
 
     final Map<UUID, Rock> dormant = LinkedHashMap.newLinkedHashMap(MAIN_COUNT + KUIPER_COUNT);
     private long lastTick;
+    // The COM-space envelope is measured in the same synchronous sweep as position/velocity
+    // integration. Its origin is a copy, not the sun's live pose.
+    private final Vector3d boundsOrigin = new Vector3d();
+    private double minRadius2, maxRadius2, maxSpeed2;
+    private double innerRadius, outerRadius, maxSpeed;
+    private boolean boundsValid;
+
+    private void beginBounds(Vector3d center) {
+        boundsOrigin.set(center);
+        minRadius2 = Double.POSITIVE_INFINITY;
+        maxRadius2 = maxSpeed2 = 0;
+        boundsValid = center.isFinite();
+    }
+
+    private void includeInBounds(Rock rock) {
+        if (!boundsValid) return;
+        double r2 = rock.position.distanceSquared(boundsOrigin);
+        double v2 = rock.velocity.lengthSquared();
+        if (!Double.isFinite(r2) || !Double.isFinite(v2)) {
+            boundsValid = false;
+            return;
+        }
+        minRadius2 = Math.min(minRadius2, r2);
+        maxRadius2 = Math.max(maxRadius2, r2);
+        maxSpeed2 = Math.max(maxSpeed2, v2);
+    }
+
+    private void finishBounds() {
+        if (!boundsValid || !Double.isFinite(minRadius2)) {
+            boundsValid = false;
+            return;
+        }
+        innerRadius = Math.sqrt(minRadius2);
+        outerRadius = Math.sqrt(maxRadius2);
+        maxSpeed = Math.sqrt(maxSpeed2);
+    }
+
+    private void rebuildBounds(Vector3d center) {
+        beginBounds(center);
+        for (Rock rock : dormant.values()) includeInBounds(rock);
+        finishBounds();
+    }
+
+    // Adding or replacing a dormant body can enlarge the envelope. Removing one
+    // (during wake-up or load reconciliation) can only make the old bounds conservative.
+    void putDormant(Rock rock) {
+        dormant.put(rock.id(), rock);
+        boundsValid = false;
+    }
+
+    /** True unless the entire dormant population is provably outside the linear collision sweep. */
+    boolean mayApproach(Vector3d position, Vector3d velocity, double safeDistance, double seconds) {
+        if (dormant.isEmpty()) return false;
+        if (!boundsValid || !position.isFinite() || !velocity.isFinite()
+                || !(safeDistance >= 0 && Double.isFinite(safeDistance) && seconds >= 0 && Double.isFinite(seconds))) return true;
+        double distance = Math.sqrt(position.distanceSquared(boundsOrigin));
+        double speed = velocity.length();
+        // By the reverse triangle inequality every rock is at least this far away;
+        // the relative linear displacement cannot exceed (both speeds' magnitudes)*time.
+        double gap = Math.max(innerRadius - distance, distance - outerRadius);
+        double reach = safeDistance + seconds * (speed + maxSpeed);
+        if (!Double.isFinite(gap) || !Double.isFinite(reach)) return true;
+        // Widen the bound for rounding, including cancellation at very large world coordinates.
+        double scale = Math.max(Math.max(outerRadius, distance), reach);
+        scale = Math.max(scale, Math.max(maxAbs(position), maxAbs(boundsOrigin)));
+        double margin = Math.max(1e-6, 64 * Math.ulp(scale));
+        return !(gap > reach + margin);
+    }
+
+    private static double maxAbs(Vector3d vector) {
+        return Math.max(Math.abs(vector.x), Math.max(Math.abs(vector.y), Math.abs(vector.z)));
+    }
 
     static BeltData get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(new Factory<>(BeltData::new, BeltData::load, null),
@@ -60,23 +132,33 @@ public final class BeltData extends SavedData {
             dormant.put(id, new Rock(id, type, state.position().add(center), state.velocity().add(velocity),
                     rotation, spin, new Vector3d(), pieces));
         }
+        rebuildBounds(center);
         setDirty();
     }
 
     // One solar kick per tracking interval, independent of Sable's substep count.
     // A drift on each side preserves the velocity phase when a body wakes up.
     void advance(long tick, Vector3d sun, double mass) {
-        if (tick == lastTick || !sun.isFinite() || !(mass > 0 && Double.isFinite(mass))) return;
+        if (!sun.isFinite() || !(mass > 0 && Double.isFinite(mass))) {
+            boundsValid = false;
+            return;
+        }
+        if (tick == lastTick) {
+            if (!boundsValid) rebuildBounds(sun);
+            return;
+        }
         long elapsed = tick - lastTick;
         lastTick = tick;
         // Only the loaded physics world advances. Rebase on a restored clock or a
         // missing time stamp instead of replaying days of motion in a single kick.
         if (elapsed <= 0 || elapsed > 20) {
+            rebuildBounds(sun);
             setDirty();
             return;
         }
         double seconds = elapsed / 20.0;
         Vector3d delta = new Vector3d();
+        beginBounds(sun);
         for (Rock rock : dormant.values()) {
             rock.position.fma(seconds * 0.5, rock.velocity);
             sun.sub(rock.position, delta);
@@ -84,11 +166,14 @@ public final class BeltData extends SavedData {
             rock.velocity.fma(seconds * factor, delta);
             rock.position.fma(seconds * 0.5, rock.velocity);
             rock.rotation.integrate(seconds, rock.spin.x, rock.spin.y, rock.spin.z).normalize();
+            includeInBounds(rock);
         }
+        finishBounds();
         setDirty();
     }
 
     static BeltData load(CompoundTag tag, HolderLookup.Provider registries) {
+        // Bounds are derived from live positions, never trusted from persistence.
         BeltData belt = new BeltData();
         belt.lastTick = tag.getLong("tick");
         for (Celestial type : BELTS) {

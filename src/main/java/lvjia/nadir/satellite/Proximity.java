@@ -6,6 +6,8 @@ import java.util.UUID;
 
 /** Four-second linear sweep. Reuse scratch space even when scanning both belts. */
 public final class Proximity {
+    static final double HORIZON_SECONDS = 4;
+    static final double SAFETY_MARGIN = 0.75;
     private final Vector3d relative = new Vector3d(), speed = new Vector3d();
     private final Vector3d origin = new Vector3d(), velocity = new Vector3d();
     public final Vector3d escape = new Vector3d();
@@ -18,7 +20,7 @@ public final class Proximity {
         this.velocity.set(velocity);
         this.hull = hull;
         threat = null;
-        eta = 4;
+        eta = HORIZON_SECONDS;
         clearance = Double.MAX_VALUE;
         escape.zero();
     }
@@ -29,10 +31,10 @@ public final class Proximity {
         double dot = relative.dot(speed);
         // Already moving clear, or unable to reach the margin before the closest threat.
         if (dot > 0.1) return;
-        double safe = radius + hull + 0.75;
+        double safe = radius + hull + SAFETY_MARGIN;
         double speed2 = speed.lengthSquared();
         if (relative.lengthSquared() > 2 * (safe * safe + speed2 * eta * eta)) return;
-        double t = Math.clamp(-dot / Math.max(1e-9, speed2), 0, 4);
+        double t = Math.clamp(-dot / Math.max(1e-9, speed2), 0, HORIZON_SECONDS);
         if (t > eta) return;
         relative.fma(t, speed);
         if (!(relative.lengthSquared() < safe * safe)) return;

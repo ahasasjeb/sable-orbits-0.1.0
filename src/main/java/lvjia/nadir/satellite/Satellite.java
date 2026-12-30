@@ -227,7 +227,8 @@ public final class Satellite extends SavedData {
         power.sample(sampleTick, count, solarFlux, lit == 0, owner == null || online);
         if (power.charge != before) dirty();
         if (owner != null && !online) return;
-        proximity.reset(self.center(), self.velocity(), Math.max(1.5, self.radius()));
+        double hull = Math.max(1.5, self.radius());
+        proximity.reset(self.center(), self.velocity(), hull);
         UUID ignored = mission.equals("impact") ? destination : null;
         for (var other : system.readings().values()) {
             UUID id = other.id();
@@ -235,8 +236,12 @@ public final class Satellite extends SavedData {
                 proximity.check(id, other.center(), other.velocity(), other.radius());
             }
         }
-        for (var rock : system.dormant()) {
-            if (!rock.id().equals(ignored)) proximity.check(rock.id(), rock.position(), rock.velocity(), 2.5);
+        double rockRadius = 2.5;
+        if (system.dormantMayApproach(self.center(), self.velocity(), rockRadius + hull + Proximity.SAFETY_MARGIN,
+                Proximity.HORIZON_SECONDS)) {
+            for (var rock : system.dormant()) {
+                if (!rock.id().equals(ignored)) proximity.check(rock.id(), rock.position(), rock.velocity(), rockRadius);
+            }
         }
         decide(system, container, self);
         if (!recorder.isEmpty() && sampleTick < recorder.getLast().tick()) recorder.clear();

@@ -133,6 +133,18 @@ public final class CameraFrame {
                 && Math.abs(local.y) <= -local.z * slopeY * 0.1;
     }
 
+    private record PixelRays(double[] x, double[] y) {}
+
+    // Preserve the original per-pixel division exactly, but do it once per axis
+    // and exposure. The arrays are local to rendering; albums keep no ray cache.
+    private PixelRays pixelRays() {
+        var x = new double[width];
+        var y = new double[height];
+        for (int i = 0; i < width; i++) x[i] = (i + .5 - width * .5) / focal;
+        for (int i = 0; i < height; i++) y[i] = (height * .5 - i - .5) / focal;
+        return new PixelRays(x, y);
+    }
+
     private static final class StripeFaces {
         final List<Face> opaque = new ArrayList<>();
         final List<Face> transparent = new ArrayList<>();
@@ -146,6 +158,7 @@ public final class CameraFrame {
             if ((count++ & 255) == 0) checkInterrupted();
             add(stripes, cube);
         }
+        var rays = pixelRays();
         int[] rgb = new int[width * STRIPE];
         float[] depth = new float[width * STRIPE];
         TransparentSamples samples = null;
@@ -162,12 +175,12 @@ public final class CameraFrame {
                 count = 0;
                 for (var face : stripe.opaque) {
                     if ((count++ & 255) == 0) checkInterrupted();
-                    face.draw(y, 0, y, width, end, rgb, depth, null);
+                    face.draw(y, 0, y, width, end, rgb, depth, null, rays);
                 }
                 if (band == Band.OPTICAL) sky(y, rgb, depth);
                 if (!stripe.transparent.isEmpty()) {
                     if (samples == null) samples = new TransparentSamples(size);
-                    transparency(stripe.transparent, y, 0, y, width, end, rgb, depth, samples);
+                    transparency(stripe.transparent, y, 0, y, width, end, rgb, depth, samples, rays);
                 }
                 for (int row = 0; y + row < end; row++) output.writeRow(rgb, row * width);
                 preview(rgb, y, preview);
@@ -183,24 +196,24 @@ public final class CameraFrame {
     }
 
     private void transparency(List<Face> faces, int stripe, int left, int top, int right, int bottom,
-                              int[] pixels, float[] depth, TransparentSamples samples) throws IOException {
+                              int[] pixels, float[] depth, TransparentSamples samples, PixelRays rays) throws IOException {
         checkInterrupted();
         samples.reset(stripe, left, top, right, bottom);
         int count = 0;
         for (var face : faces) {
             if ((count++ & 255) == 0) checkInterrupted();
-            if (face.draw(stripe, left, top, right, bottom, pixels, depth, samples)) continue;
+            if (face.draw(stripe, left, top, right, bottom, pixels, depth, samples, rays)) continue;
 
             // Too many transparent hits for one region. Subdivide and redo it
             // without losing any layer or allocating an unbounded fragment buffer.
             if (right - left > 1 && (right - left >= bottom - top || bottom - top == 1)) {
                 int middle = left + (right - left) / 2;
-                transparency(faces, stripe, left, top, middle, bottom, pixels, depth, samples);
-                transparency(faces, stripe, middle, top, right, bottom, pixels, depth, samples);
+                transparency(faces, stripe, left, top, middle, bottom, pixels, depth, samples, rays);
+                transparency(faces, stripe, middle, top, right, bottom, pixels, depth, samples, rays);
             } else if (bottom - top > 1) {
                 int middle = top + (bottom - top) / 2;
-                transparency(faces, stripe, left, top, right, middle, pixels, depth, samples);
-                transparency(faces, stripe, left, middle, right, bottom, pixels, depth, samples);
+                transparency(faces, stripe, left, top, right, middle, pixels, depth, samples, rays);
+                transparency(faces, stripe, left, middle, right, bottom, pixels, depth, samples, rays);
             } else {
                 throw new IOException("Camera pixel has too many transparent surfaces");
             }
@@ -438,14 +451,14 @@ public final class CameraFrame {
         }
 
         boolean draw(int stripe, int minX, int minY, int maxX, int maxY,
-                     int[] pixels, float[] depth, TransparentSamples samples) {
+                     int[] pixels, float[] depth, TransparentSamples samples, PixelRays rays) {
             int xStart = Math.max(left, minX), xEnd = Math.min(right, maxX);
             int yStart = Math.max(top, minY), yEnd = Math.min(bottom, maxY);
             if (xStart >= xEnd || yStart >= yEnd) return true;
             for (int y = yStart; y < yEnd; y++) {
-                double dy = (height * 0.5 - y - 0.5) / focal;
+                double dy = rays.y[y];
                 for (int x = xStart; x < xEnd; x++) {
-                    double dx = (x + 0.5 - width * 0.5) / focal;
+                    double dx = rays.x[x];
                     double t = plane / (normal.x * dx + normal.y * dy - normal.z);
                     int k = (y - stripe) * width + x;
                     if (!(t > 0.001 && t < depth[k])) continue;
