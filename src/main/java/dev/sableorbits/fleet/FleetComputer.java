@@ -12,6 +12,7 @@ import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.sableorbits.SableOrbits;
+import dev.sableorbits.compat.cc.LuaText;
 import dev.sableorbits.satellite.Proximity;
 import dev.sableorbits.thruster.ThrusterBlock;
 import dev.sableorbits.thruster.ThrusterEntity;
@@ -124,7 +125,7 @@ public final class FleetComputer implements ILuaAPI {
             throw new LuaException("Expected orbit, transfer or impact");
         long tick = level.getGameTime();
         double cruise = args.optFiniteDouble(4, route.speed());
-        if (cruise <= 0 || cruise > 48) throw new LuaException("速度须大于 0 且不超过 48");
+        if (cruise <= 0 || cruise > 48) throw new LuaException(LuaText.encode("速度须大于 0 且不超过 48"));
         double angle = args.optFiniteDouble(3, route.angle(tick, cruise));
         var primary = solar.find(container, port);
         if (primary == null || primary.getMassTracker().isInvalid()) throw new LuaException("Patrol primary unavailable");

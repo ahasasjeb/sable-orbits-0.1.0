@@ -37,9 +37,12 @@ dependencies {
         version { strictly '[0.9.10,0.10)'; prefer '0.9.10' }
     }
     compileOnly('maven.modrinth:cc-tweaked:1fBwB1Up') { transitive = false }
-    if (project.hasProperty('cc')) {
+    if (project.hasProperty('cc') || project.hasProperty('ccUnicode')) {
         runtimeOnly('maven.modrinth:cc-tweaked:1fBwB1Up') { transitive = false }
         runtimeOnly('maven.modrinth:cc-sable:j0UWQoMG') { transitive = false }
+        if (project.hasProperty('ccUnicode')) {
+            runtimeOnly('maven.modrinth:cc-tweaked-unicode-support:uhTiPJvG') { transitive = false }
+        }
     } else {
         // Development runs load loose classes, so the release jar's nested library is absent.
         additionalRuntimeClasspath 'cc.tweaked:cobalt:0.9.10'

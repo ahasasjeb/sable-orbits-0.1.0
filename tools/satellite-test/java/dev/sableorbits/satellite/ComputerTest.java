@@ -38,7 +38,11 @@ final class ComputerTest {
     static void run(GameTestHelper h, ServerLevel space, BlockPos anchor) {
         var onboard = boot(space, anchor.south(), """
                 assert(orbit.isOnboard(), "onboard")
-                assert(orbit.panels().automatic and not pcall(orbit.panel, "both", 90), "natural panels")
+                local ok, why = pcall(orbit.panel, "both", 90)
+                assert(orbit.panels().automatic and not ok, "natural panels")
+                assert(why:find("自然卫星自动追日", 1, true), "Unicode Java error")
+                local unknown, ascii = pcall(orbit.inspect, "missing")
+                assert(not unknown and ascii:find("Unknown target", 1, true), "ASCII Java error")
                 assert(sublevel and fs.exists("rom/programs/orbits/survey.lua"), "CC Sable or ROM missing")
                 assert(orbit.telemetry().mass > 12, "mass")
                 local earth = orbit.inspect("earth")

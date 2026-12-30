@@ -13,11 +13,27 @@ local paper = colors.white
 local accent = term.isColor() and colors.cyan or paper
 local orange = term.isColor() and colors.orange or paper
 
+local function fit(message, width)
+  if unicode and unicode.sub then return unicode.sub(message, 1, width) end
+  -- Vanilla terminal columns count bytes. Do not split a valid UTF-8 character,
+  -- even though vanilla still cannot draw it. Raw CraftOS glyph bytes stay raw.
+  if string.len(message) <= width then return message end
+  local boundary = utf8.offset(message, 0, width + 1)
+  if boundary and boundary <= width then
+    local ok, cp = pcall(utf8.codepoint, message, boundary)
+    if ok then
+      local bytes = cp < 0x80 and 1 or cp < 0x800 and 2 or cp < 0x10000 and 3 or 4
+      if boundary + bytes - 1 > width then width = boundary - 1 end
+    end
+  end
+  return message:sub(1, width)
+end
+
 local function line(y, message, color)
   term.setTextColor(color or paper)
   term.setCursorPos(1, y)
   term.clearLine()
-  term.write(message:sub(1, 51))
+  term.write(fit(message, term.getSize()))
 end
 
 local function menu(note)

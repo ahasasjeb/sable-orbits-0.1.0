@@ -29,7 +29,7 @@ Minecraft Java 1.21.1 · NeoForge 21.1.265 起（21.1 系列）· Sable 2.0.6 ·
 
 [安装和操作指南](docs/example.md) · [船队与航线](docs/fleet.md) · [重力产生器配方与 Lua](docs/gravity.md)
 
-安装 CC: Tweaked 后，在新建世界的「世界」页面选择 **飞行课（和平）**。任意种子都能用。首次进入时会布置实验台和星上电脑，设置创造模式和固定白天。沿蓝线走到地面电脑旁，右键按 **3** 试拍地球。按数字键返回菜单，空手右键旁边的照片打印机，再手持照片右键墙面粘贴。输入 `/flightlab` 可返回实验台。
+安装 CC: Tweaked 后，在新建世界的「世界」页面选择 **飞行课（和平）**。若要完整的中文 Lua 终端输入和显示，请同时安装[中文兼容模组](docs/flight-computer.md#中文-lua-终端)。任意种子都能用。首次进入时会布置实验台和星上电脑，设置创造模式和固定白天。沿蓝线走到地面电脑旁，右键按 **3** 试拍地球。按数字键返回菜单，空手右键旁边的照片打印机，再手持照片右键墙面粘贴。输入 `/flightlab` 可返回实验台。
 
 | 推进器 | 重力产生器 | 自然卫星 |
 | --- | --- | --- |
@@ -164,6 +164,6 @@ JDK 21，运行 `./gradlew build`（Windows：`gradlew.bat build`）。产物在
 `./gradlew runServer` 或 `./gradlew runClient` 是开发启动入口。第一次下载的依赖来自 NeoForge、Mojang 和 Modrinth。
 `tools/smoke.py` 需要 Python 3 和一套已经安装的 NeoForge 21.1.265 专用服务端。在测试服中完成 EULA 设置，把三个模组放进 mods，再传入一个没有 world 文件夹的测试服务端目录。脚本会创建测试世界，验证两圈和独立组装，再关闭服务端。测试服务器应仅绑定环回地址，勿开放到公网。
 
-`./gradlew build` 包含卫星轨道数值测试。用 `./gradlew --no-configuration-cache -I tools/satellite-test/init.gradle runServer` 在独立临时世界中运行 NeoForge GameTest，检查重力场、天体存档、遮挡、卫星生成、菜单、网络快照和扩建后的修轨。加上 `-Pcc` 运行带 CC: Tweaked 和 CC: Sable 的跨维度联测。两个环境分别使用 `build/gametest` 和 `build/gametest-cc`，每次结束后清理本次测试的世界。发布时运行 `./gradlew clean build`。
+`./gradlew build` 包含卫星轨道数值测试。用 `./gradlew --no-configuration-cache -I tools/satellite-test/init.gradle runServer` 在独立临时世界中运行 NeoForge GameTest，检查重力场、天体存档、遮挡、卫星生成、菜单、网络快照和扩建后的修轨。加上 `-Pcc` 运行带 CC: Tweaked 和 CC: Sable 的跨维度联测。加上 `-PccUnicode` 则额外加载已验证的 Unicode 兼容模组，运行中文联测。三个环境分别使用 `build/gametest`、`build/gametest-cc` 和 `build/gametest-cc-unicode`，每次结束后清理本次测试的世界。发布时运行 `./gradlew clean build`。
 
 如果已安装同版本专用服，也可以用 `JAVA_HOME=/path/to/jdk21 python3 tools/build-from-server.py /path/to/server` 编译专用服版本。脚本缺少对应 CC 编译依赖时会从 Modrinth 下载并校验。包含宇宙渲染器的双端 JAR 使用 Gradle 构建。

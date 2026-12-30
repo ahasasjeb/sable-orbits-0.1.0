@@ -3,6 +3,8 @@
 -- Do not copy this public radio protocol to a shared server.
 if not orbit.isOnboard() then error("请将电脑装到卫星上") end
 local up, down = 42601, 42602
+-- Wireless request limits count bytes even on a Unicode-aware computer.
+local byte_len = unicode and unicode.byte_len or string.len
 local bands = {optical=true, infrared=true, ultraviolet=true, depth=true}
 local function status()
   local s, p = orbit.telemetry(), orbit.power()
@@ -60,7 +62,7 @@ print("试试 first  battery  aim")
 while true do
   local event, ch, reply, msg = os.pullEventRaw()
   if event == "terminate" then satcom.close(up) return end
-  if event == "satcom_message" and ch == up and reply == down and type(msg) == "string" and #msg < 48 then
+  if event == "satcom_message" and ch == up and reply == down and type(msg) == "string" and byte_len(msg) < 48 then
     local nonce, op = msg:match("^lab (%d+) (%a+)$")
     if nonce then
       local ok, response = pcall(perform, op)

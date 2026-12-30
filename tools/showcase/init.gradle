@@ -1,8 +1,9 @@
 // Test a fresh Flight Lab world using the shipping preset.
 allprojects {
-    layout.buildDirectory = 'build/showcase'
+    def withUnicode = project.hasProperty('ccUnicode')
+    layout.buildDirectory = withUnicode ? 'build/showcase-cc-unicode' : 'build/showcase'
     afterEvaluate {
-        if (!project.hasProperty('cc')) throw new GradleException("Use -Pcc for the Flight Lab")
+        if (!project.hasProperty('cc') && !withUnicode) throw new GradleException("Use -Pcc or -PccUnicode for the Flight Lab")
         sourceSets.main.java.srcDirs 'tools/test-support/java', 'tools/showcase/java'
         def game = layout.buildDirectory.dir("lab-" + System.currentTimeMillis())
         neoForge.runs.server.gameDirectory.set(game)
