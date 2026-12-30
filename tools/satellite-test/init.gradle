@@ -1,8 +1,9 @@
 // GameTest loads only the flat preset. Keep the test-only dimensions, classes
 // and CC installation separate from both the release and the other test run.
 allprojects {
-    def withCC = project.hasProperty('cc')
-    layout.buildDirectory = withCC ? 'build/gametest-cc' : 'build/gametest'
+    def withUnicode = project.hasProperty('ccUnicode')
+    def withCC = project.hasProperty('cc') || withUnicode
+    layout.buildDirectory = withUnicode ? 'build/gametest-cc-unicode' : (withCC ? 'build/gametest-cc' : 'build/gametest')
     afterEvaluate {
         sourceSets.main.java.srcDirs 'tools/test-support/java', 'tools/satellite-test/java'
         sourceSets.main.resources.srcDir 'tools/satellite-test/resources'

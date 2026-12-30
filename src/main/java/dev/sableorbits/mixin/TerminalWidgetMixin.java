@@ -4,8 +4,10 @@ import dan200.computercraft.client.render.text.FixedWidthFontRenderer;
 import dan200.computercraft.core.terminal.Terminal;
 import dan200.computercraft.core.terminal.TextBuffer;
 import dan200.computercraft.core.util.Colour;
+import dev.sableorbits.compat.cc.client.LegacyChineseText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.neoforged.fml.ModList;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -14,7 +16,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** CC stores one byte per cell. Reflow Chinese text only while drawing the computer GUI. */
+import java.util.function.IntUnaryOperator;
+
+/** Best-effort text overlay for the stock byte terminal. Unicode Support owns the entire GUI when installed. */
 @Pseudo
 @Mixin(targets = "dan200.computercraft.client.gui.widgets.TerminalWidget", remap = false)
 abstract class TerminalWidgetMixin {
@@ -24,51 +28,46 @@ abstract class TerminalWidgetMixin {
 
     @Inject(method = "renderWidget", at = @At("TAIL"), require = 0)
     private void drawChinese(GuiGraphics gui, int mouseX, int mouseY, float partial, CallbackInfo ci) {
+        if (!LegacyChineseText.enabled(ModList.get()::isLoaded)) return;
         var font = Minecraft.getInstance().font;
         int w = FixedWidthFontRenderer.FONT_WIDTH;
         int h = FixedWidthFontRenderer.FONT_HEIGHT;
         for (int row = 0; row < terminal.getHeight(); row++) {
             var text = terminal.getLine(row);
-            int first = 0;
-            while (first < text.length() && han(text, first) == 0) first++;
-            if (first == text.length()) continue;
-            int end = text.length();
-            while (end > first && text.charAt(end - 1) == ' ') end--;
+            IntUnaryOperator cells = text::charAt;
+            int first = LegacyChineseText.start(text.length(), cells);
+            if (first < 0) continue;
             var foreground = terminal.getTextColourLine(row);
             var background = terminal.getBackgroundColourLine(row);
-            int x = innerX + first * w, y = innerY + row * h;
-            // Leave CC graphics and custom colour backgrounds to its own renderer.
-            boolean plain = true;
-            for (int col = first; col < end; col++) {
-                if (background.charAt(col) != background.charAt(first)) plain = false;
-                if (han(text, col) != 0) col += 2;
-                // CraftOS print(...) separates its arguments with a literal tab.
-                else if (text.charAt(col) != '\t' && (text.charAt(col) < 32 || text.charAt(col) > 126)) plain = false;
-            }
-            if (!plain) continue;
-            gui.fill(x, y, innerX + end * w, y + h, color(background, first, Colour.BLACK));
-            for (int col = first; col < end; col++) {
-                char glyph = han(text, col);
-                int cells = glyph == 0 ? 1 : 2;
-                if (glyph == 0) glyph = text.charAt(col);
-                if (glyph != ' ' && glyph != '\t') {
-                    String letter = String.valueOf(glyph);
-                    int fg = color(foreground, col, Colour.WHITE);
-                    gui.drawString(font, letter, x + (cells * w - font.width(letter)) / 2, y, fg, false);
+            int end = LegacyChineseText.end(first, text.length(), cells, foreground::charAt, background::charAt);
+            if (end < 0) continue;
+
+            int y = innerY + row * h;
+            int cursor = terminal.getCursorX();
+            boolean cursorOnRow = terminal.getCursorBlink() && terminal.getCursorY() == row;
+            gui.pose().pushPose();
+            // CC offsets its native text slightly above the terminal background.
+            // Place our replacement in front of both, without affecting later widgets.
+            gui.pose().translate(0, 0, 1);
+            try {
+                for (int col = first; col < end; col++) {
+                    char glyph = LegacyChineseText.chinese(cells, col, end);
+                    if (glyph == 0) continue;
+                    if (!cursorOnRow || cursor < col || cursor >= col + 3) {
+                        // A stock CC terminal still uses one cell per byte. Replace
+                        // only these three cells, without shifting adjacent text or the cursor.
+                        int x = innerX + col * w;
+                        String letter = String.valueOf(glyph);
+                        gui.fill(x, y, x + 3 * w, y + h, color(background, col, Colour.BLACK));
+                        gui.drawString(font, letter, x + (3 * w - font.width(letter)) / 2,
+                                y, color(foreground, col, Colour.WHITE), false);
+                    }
+                    col += 2;
                 }
-                x += cells * w;
-                if (cells == 2) col += 2;
+            } finally {
+                gui.pose().popPose();
             }
         }
-    }
-
-    private static char han(TextBuffer text, int col) {
-        int first = text.charAt(col);
-        if (first < 0xe4 || first > 0xe9 || col + 2 >= text.length()) return 0;
-        int second = text.charAt(col + 1), third = text.charAt(col + 2);
-        if ((second & 0xc0) != 0x80 || (third & 0xc0) != 0x80) return 0;
-        char glyph = (char) ((first & 15) << 12 | (second & 63) << 6 | third & 63);
-        return glyph >= 0x4e00 && glyph <= 0x9fff ? glyph : 0;
     }
 
     private int color(TextBuffer line, int col, Colour fallback) {

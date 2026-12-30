@@ -2,6 +2,30 @@
 
 支持 Minecraft 1.21.1 NeoForge。普通玩家无需安装电脑模组。要编程，请两端安装 CC: Tweaked，最低支持 1.123.0。可选装 CC: Sable 1.3.4，继续使用它的 `sublevel` 等 API。本模组提供 `orbit`、`satcom`、[船载导航](fleet.md) 和两类外设 `orbit_thruster`、[`orbit_gravity`](gravity.md)。刚接触 CC 的玩家可以先打开[飞行课示例世界](example.md)。
 
+## 中文 Lua 终端
+
+原版 CC: Tweaked 的终端以单字节字符格工作，并不原生支持完整 UTF-8 输入、颜色布局和换行。Sable Orbits 保留不安装兼容模组时内置程序的基础汉字显示；要在电脑、监视器等终端正常使用中文 Lua，请在客户端和服务器同时安装 [CC: Tweaked Unicode Support 1.0.4](https://modrinth.com/mod/cc-tweaked-unicode-support/version/uhTiPJvG)。已验证 Minecraft 1.21.1、NeoForge 21.1.265、CC: Tweaked 1.123.0 的组合。此模组不打包或强制依赖该插件。
+
+在 CC 电脑进入 `lua` 后试运行：
+
+```lua
+print("你好，地球！")
+local name = read()
+print("欢迎，" .. name)
+```
+
+Unicode 兼容模组会改变 Lua 字符串长度的部分行为。处理卫星照片、无线报文等二进制数据时，必须按**字节**计算长度，不要用字符数作为长度：
+
+```lua
+local byteLen = unicode and unicode.byte_len or string.len
+local text = "中文"
+print(byteLen(text)) -- 6 个 UTF-8 字节
+```
+
+Sable Orbits 的内置通信和照片下载程序已兼容这两种环境。兼容模组对 CJK 字形按单个终端格渲染；它仍依赖 Minecraft 字体资源，并非完整的 Unicode 字素布局或双宽终端实现。第三方 CC 程序若假定 `#字符串` 恒为字节数，也需要检查兼容性。
+
+开发环境可用 `./gradlew -PccUnicode runClient` 或 `./gradlew -PccUnicode runServer` 启动包含 CC、CC: Sable 和 Unicode 兼容模组的独立组合。
+
 ## 第一次读数
 
 在卫星上装好 CC 电脑，右键开机，输入 `lua` 回车，再逐行运行下面的命令。

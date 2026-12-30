@@ -1,6 +1,8 @@
 -- ground <token> <action> [arguments...]  |  ground <token> download <id> <path>
 -- Set orbits.modem true for a physical wireless modem instead of satcom.
 local args = {...}
+-- Radio and file sizes count bytes even on a Unicode-aware computer.
+local byte_len = unicode and unicode.byte_len or string.len
 local key = assert(table.remove(args, 1), "请输入口令")
 assert(key:match("^%S+$"), "口令中不能包含空白字符")
 local action = assert(table.remove(args, 1), "请输入指令")
@@ -45,7 +47,7 @@ local function run()
   local ok, err = pcall(function()
     for i = 1, info.chunks do
       local data = request("chunk", id, i)
-      assert(#data == math.min(12288, info.bytes - (i - 1) * 12288), "照片分块大小错误")
+      assert(byte_len(data) == math.min(12288, info.bytes - (i - 1) * 12288), "照片分块大小错误")
       out.write(data)
     end
   end)

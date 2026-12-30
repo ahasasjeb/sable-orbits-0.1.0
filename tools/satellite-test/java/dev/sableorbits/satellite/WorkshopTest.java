@@ -46,7 +46,9 @@ final class WorkshopTest {
                     assert(not panels.automatic and panels.left.pitch == 0 and panels.right.tilt == 0, "panel defaults")
                     orbit.panel("left", 45, -20)
                     assert(orbit.panels().left.pitch == 45 and orbit.panels().right.pitch == 0, "independent wings")
-                    assert(not pcall(orbit.panel, "both", 0, 91), "invalid tilt")
+                    local ok, why = pcall(orbit.panel, "both", 0, 91)
+                    assert(not ok and why:find("俯仰角范围 -180 到 180，倾角范围 -90 到 90", 1, true),
+                      "Unicode tilt error")
                     orbit.panel("both", "sun")
                     local aim = orbit.panels()
                     sleep(0.5)

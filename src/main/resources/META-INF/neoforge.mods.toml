@@ -45,3 +45,10 @@ type="optional"
 versionRange="[1.123.0,)"
 ordering="AFTER"
 side="BOTH"
+
+[[dependencies.sable_orbits]]
+modId="cc_tweaked_unicode_support"
+type="optional"
+versionRange="[1.0.4,)"
+ordering="AFTER"
+side="BOTH"
