@@ -58,24 +58,35 @@ public final class SceneCapture {
     private final List<FrozenVolume> volumes;
     private final List<Rock> rocks;
     private final long bytes;
+    private final SceneLighting lighting;
 
     private record Rock(List<Fragments.Piece> shape, long mask, Vector3d anchor, Quaterniond rotation) {}
     private SceneCapture(SceneView view, List<CameraFrame.Cube> fixed, List<FrozenVolume> volumes,
-                        List<Rock> rocks, long bytes) {
+                        List<Rock> rocks, long bytes, SceneLighting lighting) {
         this.view = view;
         this.fixed = List.copyOf(fixed);
         this.volumes = List.copyOf(volumes);
         this.rocks = List.copyOf(rocks);
         this.bytes = bytes;
+        this.lighting = lighting;
     }
     public long estimatedBytes() { return bytes; }
+    public CameraFrame.Background background() { return lighting.background(); }
+    public Vector3d light() { return new Vector3d(lighting.light()); }
 
     public static SceneCapture capture(SolarSystem solar, ServerSubLevelContainer container, ServerSubLevel camera,
                                        Vector3d eye, Quaterniond rotation, int width, int height,
                                        double fovDegrees, long maxBytes) {
-        var level = container.getLevel();
-        if (!level.getServer().isSameThread()) throw new IllegalStateException("Shutter must run on server thread");
         if (camera.isRemoved()) throw new IllegalArgumentException("Camera no longer exists");
+        return capture(container.getLevel(), solar, container, eye, rotation, width, height, fovDegrees, maxBytes);
+    }
+
+    /** Both standalone devices and the original satellites use the same shutter and mesh. */
+    public static SceneCapture capture(ServerLevel level, SolarSystem solar, ServerSubLevelContainer container,
+                                       Vector3d eye, Quaterniond rotation, int width, int height,
+                                       double fovDegrees, long maxBytes) {
+        if (!level.getServer().isSameThread()) throw new IllegalStateException("Shutter must run on server thread");
+        if (!SableOrbits.isSpace(level)) solar = null; // Never materialise or inspect an orbital system here.
         var view = new SceneView(eye, rotation, width, height, fovDegrees);
         var budget = new Budget(maxBytes);
         var fixed = new ArrayList<CameraFrame.Cube>();
@@ -88,19 +99,20 @@ public final class SceneCapture {
         // tickets, join a chunk future, or render Sable's storage coordinates as real-space blocks.
         var holders = ((CameraChunkAccess) level.getChunkSource().chunkMap).sableOrbits$cameraChunks();
         for (var h : holders) {
-            if (container.inBounds(h.getPos())) continue;
+            if (container != null && container.inBounds(h.getPos())) continue;
             var chunk = h.getFullChunkFuture().getNow(ChunkHolder.UNLOADED_LEVEL_CHUNK).orElse(null);
             if (chunk != null) parent.capture(chunk, view, loaded, budget);
         }
         if (!parent.empty()) volumes.add(parent);
-        var sun = solar.sun(container);
+        var sun = solar == null || container == null ? null : solar.sun(container);
         var sunlight = sun == null || sun.getMassTracker().isInvalid() ? null : SableOrbits.center(sun);
+        var lighting = SceneLighting.capture(level, container, eye, sunlight);
         Map<ServerSubLevel,SceneView.Pose> poses = new IdentityHashMap<>();
-        for (var body : container.getAllSubLevels()) {
+        for (var body : container == null ? List.<ServerSubLevel>of() : container.getAllSubLevels()) {
             if (body.isRemoved()) continue;
             var pose = new SceneView.Pose(body.logicalPose());
             poses.put(body, pose);
-            var type = solar.typeOf(body);
+            var type = solar == null ? null : solar.typeOf(body);
             if (type != null && type.side > 0) {
                 var center = Celestial.center(body, body.logicalPose(), type.side);
                 var half = pose.half(type.side * .5, type.side * .5, type.side * .5);
@@ -129,7 +141,9 @@ public final class SceneCapture {
                     || entity.getType() == EntityType.INTERACTION || entity.getType() == EntityType.AREA_EFFECT_CLOUD)
                 continue; // particles/interaction markers are not solid models
             var p = entity.chunkPosition();
-            var plot = container.inBounds(p) ? container.getPlot(p) : null;
+            boolean storage = container != null && container.inBounds(p);
+            var plot = storage ? container.getPlot(p) : null;
+            if (storage && plot == null) continue;
             // A player standing on a ship often already has world-space coordinates. Only convert
             // entities actually stored in a plot, not entities merely tracking that sublevel.
             var pose = plot == null ? worldPose : poses.get(plot.getSubLevel());
@@ -146,7 +160,7 @@ public final class SceneCapture {
             budget.add(384);
             fixed.add(new CameraFrame.Cube(center, pose.rotation, half, -1, entityColor(entity), false));
         }
-        for (var rock : solar.dormant()) {
+        if (solar != null) for (var rock : solar.dormant()) {
             if (rock.pieces() == 0) continue;
             var anchor = rock.anchor(new Vector3d());
             if (!view.visible(anchor, Fragments.MAX_RADIUS)) continue;
@@ -154,7 +168,7 @@ public final class SceneCapture {
             rocks.add(new Rock(Fragments.shape(rock.type(), rock.id()), rock.pieces(), anchor,
                     new Quaterniond(rock.rotation()).normalize()));
         }
-        return new SceneCapture(view, fixed, volumes, rocks, budget.used);
+        return new SceneCapture(view, fixed, volumes, rocks, budget.used, lighting);
     }
     private static int entityColor(Entity entity) {
         BlockState state = entity instanceof FallingBlockEntity f ? f.getBlockState()
@@ -199,7 +213,7 @@ public final class SceneCapture {
     private record LoadedOnly(ServerLevel level, ServerSubLevelContainer container) implements BlockGetter {
         private LevelChunk chunk(BlockPos pos) {
             var p = new ChunkPos(pos);
-            return container.inBounds(p) ? container.getChunk(p) : level.getChunkSource().getChunkNow(p.x, p.z);
+            return container != null && container.inBounds(p) ? container.getChunk(p) : level.getChunkSource().getChunkNow(p.x, p.z);
         }
         @Override public int getHeight() { return level.getHeight(); }
         @Override public int getMinBuildHeight() { return level.getMinBuildHeight(); }

@@ -1,0 +1,66 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {
+    "particle": "minecraft:block/iron_block",
+    "mount": "minecraft:block/polished_deepslate",
+    "shell": "minecraft:block/iron_block",
+    "band": "minecraft:block/gold_block",
+    "rim": "minecraft:block/netherite_block",
+    "dark": "minecraft:block/black_concrete",
+    "lens": "minecraft:block/blue_ice",
+    "indicator": "minecraft:block/cyan_concrete"
+  },
+  "elements": [
+    {
+      "name": "mounting plate", "from": [0, 0, 15], "to": [16, 16, 16],
+      "faces": {
+        "north": { "texture": "#mount" }, "south": { "texture": "#mount", "cullface": "south" },
+        "up": { "texture": "#mount" }, "down": { "texture": "#mount" },
+        "west": { "texture": "#mount" }, "east": { "texture": "#mount" }
+      }
+    },
+    {
+      "name": "camera housing", "from": [1, 1, 6], "to": [15, 15, 15],
+      "faces": {
+        "north": { "texture": "#shell" }, "up": { "texture": "#shell" },
+        "down": { "texture": "#shell" }, "west": { "texture": "#shell" }, "east": { "texture": "#shell" }
+      }
+    },
+    {
+      "name": "optics mounting collar", "from": [2, 2, 5], "to": [14, 14, 6],
+      "faces": {
+        "north": { "texture": "#band" }, "up": { "texture": "#band" },
+        "down": { "texture": "#band" }, "west": { "texture": "#band" }, "east": { "texture": "#band" }
+      }
+    },
+    {
+      "name": "lens barrel", "from": [3, 3, 2], "to": [13, 13, 5],
+      "faces": {
+        "north": { "texture": "#rim" }, "up": { "texture": "#rim" },
+        "down": { "texture": "#rim" }, "west": { "texture": "#rim" }, "east": { "texture": "#rim" }
+      }
+    },
+    {
+      "name": "lens bezel", "from": [4, 4, 1], "to": [12, 12, 2],
+      "faces": {
+        "north": { "texture": "#dark" }, "up": { "texture": "#dark" },
+        "down": { "texture": "#dark" }, "west": { "texture": "#dark" }, "east": { "texture": "#dark" }
+      }
+    },
+    {
+      "name": "glass lens", "from": [5, 5, 0], "to": [11, 11, 1],
+      "faces": {
+        "north": { "texture": "#lens", "uv": [0, 0, 16, 16] },
+        "up": { "texture": "#lens" }, "down": { "texture": "#lens" },
+        "west": { "texture": "#lens" }, "east": { "texture": "#lens" }
+      }
+    },
+    {
+      "name": "top status strip", "from": [3, 15, 7], "to": [13, 15.5, 10],
+      "faces": {
+        "north": { "texture": "#indicator" }, "south": { "texture": "#indicator" },
+        "up": { "texture": "#indicator" }, "west": { "texture": "#indicator" }, "east": { "texture": "#indicator" }
+      }
+    }
+  ]
+}

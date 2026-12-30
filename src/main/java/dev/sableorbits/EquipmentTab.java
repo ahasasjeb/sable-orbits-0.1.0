@@ -2,6 +2,7 @@ package dev.sableorbits;
 
 import dev.sableorbits.gravity.GravityDevices;
 import dev.sableorbits.imaging.PhotoPrinter;
+import dev.sableorbits.imaging.device.CameraDevices;
 import dev.sableorbits.satellite.Workshop;
 import dev.sableorbits.thruster.Thrusters;
 import net.minecraft.core.registries.Registries;
@@ -24,6 +25,7 @@ final class EquipmentTab {
                     output.accept(GravityDevices.GENERATOR.get());
                     output.accept(Workshop.FABRICATOR.get());
                     output.accept(Workshop.KIT.get());
+                    output.accept(CameraDevices.CAMERA.get());
                     output.accept(PhotoPrinter.BLOCK.get());
                 }).build());
         TABS.register(bus);
