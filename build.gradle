@@ -4,7 +4,7 @@ plugins {
 }
 group = mod_group_id
 version = mod_version
-base { archivesName = 'sable-orbits-neoforge-1.21.1' }
+base { archivesName = 'nadir-neoforge-1.21.1' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 repositories {
     mavenCentral()

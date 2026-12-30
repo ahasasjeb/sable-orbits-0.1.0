@@ -4,7 +4,7 @@
 
 ## 中文 Lua 终端
 
-原版 CC: Tweaked 的终端以单字节字符格工作，并不原生支持完整 UTF-8 输入、颜色布局和换行。Sable Orbits 保留不安装兼容模组时内置程序的基础汉字显示；要在电脑、监视器等终端正常使用中文 Lua，请在客户端和服务器同时安装 [CC: Tweaked Unicode Support 1.0.4](https://modrinth.com/mod/cc-tweaked-unicode-support/version/uhTiPJvG)。已验证 Minecraft 1.21.1、NeoForge 21.1.265、CC: Tweaked 1.123.0 的组合。此模组不打包或强制依赖该插件。
+原版 CC: Tweaked 的终端以单字节字符格工作，并不原生支持完整 UTF-8 输入、颜色布局和换行。Nadir 保留不安装兼容模组时内置程序的基础汉字显示；要在电脑、监视器等终端正常使用中文 Lua，请在客户端和服务器同时安装 [CC: Tweaked Unicode Support 1.0.4](https://modrinth.com/mod/cc-tweaked-unicode-support/version/uhTiPJvG)。已验证 Minecraft 1.21.1、NeoForge 21.1.265、CC: Tweaked 1.123.0 的组合。此模组不打包或强制依赖该插件。
 
 在 CC 电脑进入 `lua` 后试运行：
 
@@ -22,7 +22,7 @@ local text = "中文"
 print(byteLen(text)) -- 6 个 UTF-8 字节
 ```
 
-Sable Orbits 的内置通信和照片下载程序已兼容这两种环境。兼容模组对 CJK 字形按单个终端格渲染；它仍依赖 Minecraft 字体资源，并非完整的 Unicode 字素布局或双宽终端实现。第三方 CC 程序若假定 `#字符串` 恒为字节数，也需要检查兼容性。
+Nadir 的内置通信和照片下载程序已兼容这两种环境。兼容模组对 CJK 字形按单个终端格渲染；它仍依赖 Minecraft 字体资源，并非完整的 Unicode 字素布局或双宽终端实现。第三方 CC 程序若假定 `#字符串` 恒为字节数，也需要检查兼容性。
 
 开发环境可用 `./gradlew -PccUnicode runClient` 或 `./gradlew -PccUnicode runServer` 启动包含 CC、CC: Sable 和 Unicode 兼容模组的独立组合。
 
@@ -179,4 +179,4 @@ engine.pulse(75, 20)         -- 20 刻后归零
 
 ### 控制周期与限制
 
-内置 Cobalt 解释器只运行模组自带的 [autopilot.lua](../src/main/resources/dev/sableorbits/autopilot.lua)，每四刻根据导航采样决定任务、接近速度、避让力度和姿态控制。玩家程序运行在 CC 自身的 Lua 环境中。Java 负责逐物理步施力、传感器计算和图像处理。系统按加装后的质量限推，避障用四秒相对直线预测和包围球，不能保证避开高速、突发或密集碰撞。轨道保存到存档，临时任务、姿态和避障覆盖在重启时清除。自然卫星回到已保存轨道，自制卫星等待 CC 命令。
+内置 Cobalt 解释器只运行模组自带的 [autopilot.lua](../src/main/resources/lvjia/nadir/autopilot.lua)，每四刻根据导航采样决定任务、接近速度、避让力度和姿态控制。玩家程序运行在 CC 自身的 Lua 环境中。Java 负责逐物理步施力、传感器计算和图像处理。系统按加装后的质量限推，避障用四秒相对直线预测和包围球，不能保证避开高速、突发或密集碰撞。轨道保存到存档，临时任务、姿态和避障覆盖在重启时清除。自然卫星回到已保存轨道，自制卫星等待 CC 命令。

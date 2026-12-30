@@ -107,7 +107,7 @@
   "sable_orbits.ponder.creative_thruster.text_2": "右键设置推力。推力越大，火焰越长，颜色越蓝。",
   "sable_orbits.ponder.creative_thruster.text_3": "整体模式沿喷口反方向推动结构，推力通过质心。",
   "sable_orbits.ponder.creative_thruster.text_4": "局部模式在安装点施力。装在侧边的推进器可以让结构旋转。",
-  "itemGroup.sable_orbits.equipment": "Sable 轨道",
+  "itemGroup.sable_orbits.equipment": "Nadir",
   "block.sable_orbits.satellite_fabricator": "卫星制造机",
   "item.sable_orbits.satellite_kit": "空白卫星",
   "block.sable_orbits.satellite_core": "卫星核心",

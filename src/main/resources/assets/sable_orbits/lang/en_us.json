@@ -107,7 +107,7 @@
   "sable_orbits.ponder.creative_thruster.text_2": "Right-click to set thrust. Higher power produces a longer, bluer flame.",
   "sable_orbits.ponder.creative_thruster.text_3": "Centered thrust moves the body without adding torque.",
   "sable_orbits.ponder.creative_thruster.text_4": "Local thrust at an offset nozzle also turns the body.",
-  "itemGroup.sable_orbits.equipment": "Sable Orbits",
+  "itemGroup.sable_orbits.equipment": "Nadir",
   "block.sable_orbits.satellite_fabricator": "Satellite Fabricator",
   "item.sable_orbits.satellite_kit": "Blank Satellite",
   "block.sable_orbits.satellite_core": "Satellite Core",

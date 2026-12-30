@@ -5,7 +5,7 @@ license="MIT"
 [[mods]]
 modId="sable_orbits"
 version="0.1.0"
-displayName="Sable Orbits"
+displayName="Nadir"
 description='''A dynamic solar system built with Sable rigid bodies.'''
 
 [[mixins]]

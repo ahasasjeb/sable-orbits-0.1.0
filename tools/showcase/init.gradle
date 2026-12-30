@@ -15,7 +15,7 @@ allprojects {
             doFirst {
                 def dir = game.get().asFile
                 dir.mkdirs()
-                new File(dir, 'server.properties').text = """level-name=Sable Orbits Flight Lab
+                new File(dir, 'server.properties').text = """level-name=Nadir Flight Lab
 level-type=sable_orbits:flight_lab
 level-seed=12619
 server-ip=127.0.0.1
