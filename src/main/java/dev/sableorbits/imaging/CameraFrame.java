@@ -8,6 +8,7 @@ import java.io.InterruptedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import javax.imageio.ImageIO;
 
 /** Software camera, independent of client render distance, the GPU and live level state. */
@@ -32,7 +33,9 @@ public final class CameraFrame {
                 throw new IllegalArgumentException("Invalid camera surface");
         }
     }
-    record Photo(byte[] png, List<String> preview, byte[] print) {}
+    record Photo(byte[] png, List<String> preview, byte[] print, int[] rowOffsets) {
+        Photo(byte[] png, List<String> preview, byte[] print) { this(png, preview, print, new int[0]); }
+    }
     static final int PRINT_WIDTH = 160, PRINT_HEIGHT = 90;
     static final int PRINT_BYTES = PRINT_WIDTH * PRINT_HEIGHT * 3;
     private static final int STRIPE = 64;
@@ -91,6 +94,21 @@ public final class CameraFrame {
         planeY = Math.hypot(1, slopeY);
     }
 
+    private static Map<String, Double> xyz(Vector3d v) {
+        return Map.of("x", v.x, "y", v.y, "z", v.z);
+    }
+
+    Map<String, Double> eye() { return xyz(eye); }
+    Map<String, Double> forward() { return xyz(view.transformInverse(new Vector3d(0, 0, -1))); }
+    Map<String, Double> up() { return xyz(view.transformInverse(new Vector3d(0, 1, 0))); }
+    Map<String, Double> right() { return xyz(view.transformInverse(new Vector3d(1, 0, 0))); }
+
+    boolean centered(Vector3d point) {
+        var local = view.transform(point.sub(eye, new Vector3d()));
+        return local.z < -0.001 && Math.abs(local.x) <= -local.z * slopeX * 0.1
+                && Math.abs(local.y) <= -local.z * slopeY * 0.1;
+    }
+
     private static final class StripeFaces {
         final List<Face> opaque = new ArrayList<>();
         final List<Face> transparent = new ArrayList<>();
@@ -132,7 +150,7 @@ public final class CameraFrame {
                 samplePrint(rgb, y, print);
                 progress = Math.min(99, (y + STRIPE) * 100 / height);
             }
-            return new Photo(output.finish(), List.copyOf(preview), print);
+            return new Photo(output.finish(), List.copyOf(preview), print, output.rowOffsets());
         }
     }
 

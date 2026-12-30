@@ -13,6 +13,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.sableorbits.SableOrbits;
 import dev.sableorbits.compat.cc.LuaText;
 import dev.sableorbits.imaging.CameraFrame;
+import dev.sableorbits.imaging.SatelliteCamera;
 import dev.sableorbits.universe.Celestial;
 import dev.sableorbits.universe.SolarSystem;
 import org.joml.Vector3d;
@@ -220,6 +221,7 @@ public final class OrbitComputers implements ILuaAPI {
         var p = f.proximity;
         return Map.ofEntries(Map.entry("tick", computer.getLevel().getGameTime()), Map.entry("sampleTick", f.sampleTick),
                 Map.entry("id", f.craft.toString()), Map.entry("position", vector(center)),
+                Map.entry("eye", vector(SatelliteCamera.eye(body))),
                 Map.entry("velocity", vector(pipeline.getLinearVelocity(body, new Vector3d()))),
                 Map.entry("spin", vector(pipeline.getAngularVelocity(body, new Vector3d()))),
                 Map.entry("forward", vector(pose.transform(new Vector3d(0, 0, -1)))),
@@ -253,7 +255,15 @@ public final class OrbitComputers implements ILuaAPI {
     @LuaFunction(mainThread = true)
     public final Map<String, Object> inspect(String name) throws LuaException {
         var a = access();
-        return describe(a.resolve(name), SableOrbits.center(a.body));
+        var contact = a.resolve(name);
+        var info = new java.util.LinkedHashMap<>(describe(contact, SableOrbits.center(a.body)));
+        var orientation = a.body.logicalPose().orientation();
+        info.put("opticalCenter", vector(a.solar.opticalCenter(a.container, contact)));
+        info.put("camera", Map.of("tick", a.container.getLevel().getGameTime(),
+                "eye", vector(SatelliteCamera.eye(a.body)), "forward", vector(orientation.transform(new Vector3d(0, 0, -1))),
+                "up", vector(orientation.transform(new Vector3d(0, 1, 0))), "right", vector(orientation.transform(new Vector3d(1, 0, 0))),
+                "spin", vector(a.container.physicsSystem().getPipeline().getAngularVelocity(a.body, new Vector3d()))));
+        return info;
     }
 
     @LuaFunction(mainThread = true)
@@ -397,7 +407,9 @@ public final class OrbitComputers implements ILuaAPI {
             int w = args.optInt(1, 640), h = args.optInt(2, 360);
             double cost = 15 + w * (double) h / 10000;
             if (cost > a.flight.power.charge) throw new LuaException("Not enough charge for this exposure");
-            int id = a.flight.camera.capture(a.solar, a.container, a.body, band, w, h, args.optFiniteDouble(3, 60));
+            var name = args.optString(4);
+            Vector3d target = name.isPresent() ? a.solar.opticalCenter(a.container, a.other(name.get())) : null;
+            int id = a.flight.camera.capture(a.solar, a.container, a.body, band, w, h, args.optFiniteDouble(3, 60), target);
             charge(a.flight, cost);
             return id;
         } catch (IllegalArgumentException e) {
@@ -409,6 +421,15 @@ public final class OrbitComputers implements ILuaAPI {
     public final Map<String, Object> photo(int id) throws LuaException {
         try {
             return access().flight.camera.status(id);
+        } catch (IllegalArgumentException e) {
+            throw new LuaException(e.getMessage());
+        }
+    }
+
+    @LuaFunction(mainThread = true)
+    public final byte[] readPixels(int id, int x, int y, int w, int h) throws LuaException {
+        try {
+            return access().flight.camera.readPixels(id, x, y, w, h);
         } catch (IllegalArgumentException e) {
             throw new LuaException(e.getMessage());
         }

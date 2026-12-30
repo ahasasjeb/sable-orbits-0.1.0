@@ -52,6 +52,10 @@ rom/programs/orbits/survey earth infrared 6144 3456 60
 rom/programs/orbits/mission earth 42 20 0.1
 ```
 
+`survey` 是已知目标的辅助构图程序，不是无辅助的天文导航。它根据 `orbit.inspect` 同刻给出的镜头位置、坐标轴和目标显示几何中心控制姿态，横纵两个方向都须落在画面中央 10% 区域，且至少连续三次采样（跨四刻）构图稳定才请求拍摄。快门接单时还会重新检查构图，避免采样到曝光之间的漂移；30 秒内无法稳定对准时，可改用较宽视场。过小的视场仍可有意拍摄天体表面局部，并不强制目标整体入镜。
+
+例如远离内太阳系时可运行 `rom/programs/orbits/survey sun optical 1024 576 5` 缩小视场。光学拍摄完成后，程序另从真实成片识别太阳亮区；亮区中心并非目标的几何真值。未检测到太阳可能是遮挡、目标太小或颜色不明确；部分遮挡、画面边缘截断、相似亮源都会降低识别可信度。几何对准和成功曝光均不保证看见太阳。
+
 `mission` 会设定倾斜椭圆轨道并打印高度、相位、太阳辐照度和避障警报。电脑仍开机时，结束脚本后轨道仍有效。自然生成卫星的右键面板的「应用」随时可以恢复水平圆轨道、自动避障和调平。
 
 ## 从主世界或其他维度遥控
@@ -94,7 +98,7 @@ rom/programs/orbits/ground change-me download 1 earth.png
 | 星上接口 | 行为 |
 | --- | --- |
 | `orbit.isOnboard()` | 所有电脑可查询本机是否在卫星上。其余飞控接口每次都校验位置 |
-| `orbit.telemetry()` | 返回位置、速度、质量、角速度 spin、前向 forward、上方 up、引力加速度 gravity、推力 force、喷口位掩码 jets、航态和轨道参数 |
+| `orbit.telemetry()` | 返回位置、镜头世界坐标 eye、速度、质量、角速度 spin、前向 forward、上方 up、引力加速度 gravity、推力 force、喷口位掩码 jets、航态和轨道参数 |
 | `orbit.power()` | 电量 charge、容量 capacity（J）、percent、发电 generated 和耗电 draw（W）、本次加载以来已耗能 consumed（J）、面板数 panels、相对辐照度 flux、是否完全遮光 eclipse、是否自制 manufactured |
 | `orbit.panels()` | 自制卫星返回 left 和 right 两块板的 pitch、tilt 及 automatic=false。自然卫星返回 automatic=true |
 | `orbit.panel("left", pitch, tilt)` | 仅用于自制卫星。left、right、both 分别选择机身局部 −X、+X 或两块板。俯仰角 pitch 为 −180° 至 180°，倾角 tilt 为 −90° 至 90°，省略时取 0° |
@@ -103,7 +107,7 @@ rom/programs/orbits/ground change-me download 1 earth.png
 | `orbit.relative(name)` | 相对位置 delta、相对速度 velocity、距离 distance、接近速度 closingSpeed、视线可达 visible。closestTime 和 closestDistance 按当前相对速度预测未来 120 秒内最近接近的秒数和距离 |
 | `orbit.history()` | 飞行记录仪，每秒一行，保存最近两分钟的位置、速度、质量、太阳辐照度、任务、喷口和避障状态，重启清空 |
 | `orbit.scan(range=512, offset=0)` | 每页最多 64 个目标，含休眠小行星与加载中的玩家刚体。下一页将 offset 增加 64 |
-| `orbit.inspect(name)` | 目标的 id、type、position、velocity、mass、radius 和 distance |
+| `orbit.inspect(name)` | 目标的 id、type、position、velocity、mass、radius 和 distance；opticalCenter 是模拟导航查询的几何参考中心，camera 包含同一游戏刻的 tick、eye、forward、up、right、spin（非图像识别） |
 | `orbit.setOrbit(name, a, phase=0, inclination=0, node=0, e=0)` | 自然天体绕行，整数半长轴最大 512，偏心率 0 至 0.85，近心点须留出空间。倾角 180 度可逆行 |
 | `orbit.fly("rendezvous", name, speed=12)` | 接近并匹配目标速度，在包围球外留出余量 |
 | `orbit.fly("impact", name, speed=12)` | 持续追击目标，忽略对该目标的避障。其他障碍仍会触发修正。可指定另一个刚体的 UUID |
@@ -116,9 +120,10 @@ rom/programs/orbits/ground change-me download 1 earth.png
 | `orbit.attitude("level")`、`"damp"`、`"free"` | 自动调平并消旋、仅消旋、放开姿态控制 |
 | `orbit.attitude("rate", x,y,z)` | 跟随机身坐标系角速度，模长最大 1 弧度/秒 |
 | `orbit.attitude("track", name)`、`orbit.attitude("point", x,y,z)` | 持续跟踪目标或让机头朝向世界方向向量。镜头沿机身局部 −Z 轴 |
-| `orbit.capture(band="optical", w=640, h=360, fov=60)` | 快门在调用的游戏刻曝光并返回编号，后台排队出片。宽 1 至 6144、高 1 至 3456、水平视场 1 至 150 度均由玩家选择 |
-| `orbit.photo(id)` | tick 是曝光刻；stage 为 queued（等待）、rendering（处理中）或 ready（可读取）；queuePosition 从 1 起，不在等待中为 0。另有 band、width、height、fov、progress、bytes、chunks 与 preview。预览为最多 48×18 的 term.blit 背景色行 |
+| `orbit.capture(band="optical", w=640, h=360, fov=60 [, centerTarget])` | 快门在调用的游戏刻曝光并返回编号，后台排队出片。宽 1 至 6144、高 1 至 3456、水平视场 1 至 150 度均由玩家选择；可选目标名称/UUID 仅用于检查曝光当刻其几何参考中心位于画面中央 10%，未对准不拍摄 |
+| `orbit.photo(id)` | tick 是曝光刻；eye、forward、up、right 是曝光当刻镜头的世界坐标和方向，horizontalFov 与 fov 同为水平视场角；stage 为 queued（等待）、rendering（处理中）或 ready（可读取）；queuePosition 从 1 起，不在等待中为 0。另有 band、width、height、fov、progress、bytes、chunks 与 preview。预览为最多 48×18 的 term.blit 背景色行 |
 | `orbit.readPhoto(id, i)` | 从 1 到 chunks 顺序读取 PNG 二进制串，每块至多 12288 字节。按返回的曝光编号取图，缓存有界，重启丢失 |
+| `orbit.readPixels(id, x, y, w, h)` | 读取已完成照片的原始 RGB8 矩形，坐标从左上角 (0,0) 起；逐行从左到右、每个像素依次 R/G/B 三字节。每次最多 4096 像素、64 行，与下载原图的对应像素完全相同 |
 
 `telemetry().hazard` 空表表示未发现风险，否则含 id、seconds、clearance 和 escape。太阳方向向量 sun 指向太阳中心。solarFlux 是以 1 AU 为单位的相对辐照度，按距离平方反比和两块面板的实际可见比例计算。altitude 是相对母星包围球的高度。jets 的低六位依次是下、上、北、南、西、东。tick 为当前时刻，sampleTick 为最近一次导航采样。
 
