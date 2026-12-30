@@ -14,6 +14,8 @@ repositories {
 }
 neoForge {
     version = neo_version
+    // Unit tests directly exercise mapped Minecraft and NeoForge classes.
+    addModdingDependenciesTo(sourceSets.test)
     runs {
         server { server(); programArgument '--nogui'; jvmArgument '-Xmx2G' }
         client { client() }
@@ -32,6 +34,7 @@ def extractModApis = tasks.register('extractModApis', Sync) {
     include 'META-INF/jarjar/*.jar'
     into modApiDir
 }
+def extractedModApis = files(fileTree(modApiDir) { include '**/*.jar' }).builtBy(extractModApis)
 dependencies {
     implementation(jarJar('cc.tweaked:cobalt:0.9.10')) {
         version { strictly '[0.9.10,0.10)'; prefer '0.9.10' }
@@ -52,7 +55,9 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     bundledMods('maven.modrinth:create:UjX6dr61') { transitive = false }
     bundledMods('maven.modrinth:T9PomCSv:fg9dTRz9') { transitive = false }
-    compileOnly(files(fileTree(modApiDir) { include '**/*.jar' }).builtBy(extractModApis))
+    compileOnly(extractedModApis)
+    // Tests also use Sable's nested companion API; keep it off the published runtime.
+    testImplementation(extractedModApis)
 }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 test { useJUnitPlatform() }
