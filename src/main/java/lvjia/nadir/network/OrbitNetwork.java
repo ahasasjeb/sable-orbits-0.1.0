@@ -17,8 +17,8 @@ public final class OrbitNetwork {
     private final Map<ServerPlayer, Long> lastOrbitRequest = new WeakHashMap<>();
 
     public void register(RegisterPayloadHandlersEvent event) {
-        // Both ends derive preset geometry and prediction constants from the same scale.
-        var registrar = event.registrar("14");
+        // Both ends use the server world's actual geometry and local gravity scale.
+        var registrar = event.registrar("15");
         registrar.playToClient(SystemSnapshot.TYPE, SystemSnapshot.CODEC,
                 (snapshot, context) -> SystemSnapshot.clientHandler.accept(snapshot));
         registrar.playToClient(OrbitFrame.TYPE, OrbitFrame.CODEC,

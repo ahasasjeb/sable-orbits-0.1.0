@@ -6,6 +6,7 @@ import lvjia.nadir.Nadir;
 import lvjia.nadir.universe.BeltData;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.SolarSystem;
+import lvjia.nadir.universe.SystemScale;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -20,7 +21,7 @@ import java.util.PriorityQueue;
 import java.util.function.Consumer;
 
 /** Physics state for the debug overlay. A null type denotes a player-built rigid body. */
-public record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
+public record OrbitFrame(SystemScale scale, List<Body> bodies) implements CustomPacketPayload {
     private static final int MAX_STRUCTURES = 16;
     private static final int MAX_FRAGMENTS = 12;
     private static final double FRAGMENT_RANGE_SQUARED = 256 * 256;
@@ -79,7 +80,7 @@ public record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
             double mass = fragment.body != null && fragment.type.belt() ? fragment.body.getMassTracker().getMass() : 0;
             bodies.add(new Body(fragment.type, mass, new Vector3d(fragment.position), velocity));
         }
-        return new OrbitFrame(bodies);
+        return new OrbitFrame(solar.scale(), bodies);
     }
 
     private static void addNearby(PriorityQueue<Nearby> fragments, Vec3 viewer, Celestial type, Vector3d position,
@@ -94,6 +95,7 @@ public record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
     }
 
     private void write(RegistryFriendlyByteBuf buf) {
+        buf.writeEnum(scale);
         buf.writeCollection(bodies, (out, body) -> {
             out.writeNullable(body.type, (buffer, type) -> buffer.writeEnum(type));
             out.writeDouble(body.mass);
@@ -107,7 +109,7 @@ public record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
     }
 
     private static OrbitFrame read(RegistryFriendlyByteBuf buf) {
-        return new OrbitFrame(buf.readList(in -> new Body(
+        return new OrbitFrame(buf.readEnum(SystemScale.class), buf.readList(in -> new Body(
                 in.readNullable(buffer -> buffer.readEnum(Celestial.class)), in.readDouble(),
                 new Vector3d(in.readDouble(), in.readDouble(), in.readDouble()),
                 new Vector3d(in.readFloat(), in.readFloat(), in.readFloat()))));

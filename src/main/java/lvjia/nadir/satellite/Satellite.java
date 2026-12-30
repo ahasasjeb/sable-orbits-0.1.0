@@ -8,6 +8,7 @@ import lvjia.nadir.universe.BeltData;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.FragmentPieces;
 import lvjia.nadir.universe.SolarSystem;
+import lvjia.nadir.universe.SystemScale;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -24,7 +25,7 @@ public final class Satellite extends SavedData {
     private static final Direction[] NOZZLES = Direction.values();
     UUID craft;
     UUID target;
-    int radius = StationKeeping.DEFAULT_RADIUS;
+    int radius = 32; // Keep the unconfigured kit readout; without a target this commands no orbit.
     double phase;
     private final Vector3d position = new Vector3d();
     private final Vector3d velocity = new Vector3d();
@@ -39,10 +40,10 @@ public final class Satellite extends SavedData {
     public double eccentricity() { return eccentricity; }
     public SolarTracking.Panels panels() { return panels; }
 
-    public void launch(UUID id, UUID earth) {
+    public void launch(UUID id, UUID earth, SystemScale scale) {
         if (craft != null && !craft.equals(id)) discardCamera();
         craft = id;
-        configure(earth, StationKeeping.DEFAULT_RADIUS, 0);
+        configure(earth, StationKeeping.earthParkingRadius(scale), 0);
     }
 
     public static Satellite get(ServerLevel level) {
@@ -203,9 +204,10 @@ public final class Satellite extends SavedData {
         int count = 0, lit = 0;
         double illumination = 0;
         if (sun != null) {
-            var star = Celestial.center(sun, sun.logicalPose(), Celestial.SUN.side);
+            var star = Celestial.center(sun, sun.logicalPose(), system.side(Celestial.SUN, sun));
             var core = Celestial.center(body, body.logicalPose(), 1);
-            flux = Celestial.AU * Celestial.AU / Math.max(1, star.distanceSquared(core));
+            double au = system.scale().au();
+            flux = au * au / Math.max(1, star.distanceSquared(core));
             for (int i = 1; i <= 2; i++) {
                 if ((hardware & 1 << i) == 0) continue;
                 count++;
@@ -303,7 +305,8 @@ public final class Satellite extends SavedData {
     }
 
     public void correct(ServerSubLevel body, Vector3d center, double mass, Vector3d impulse,
-                 ServerSubLevel host, Celestial type, BeltData.Rock sleeping, PhysicsPipeline pipeline, double dt) {
+                 ServerSubLevel host, Celestial type, BeltData.Rock sleeping, PhysicsPipeline pipeline, double dt,
+                 SystemScale scale) {
         jets = 0;
         lastForce.zero();
         if (dt <= 0 || (hardware & 1) == 0 || owner != null && !online) return;
@@ -316,7 +319,7 @@ public final class Satellite extends SavedData {
         acceleration.set(gravity);
         force.zero();
         switch (order.mode()) {
-            case "orbit" -> orbit(host, type, sleeping, pipeline, mass, dt);
+            case "orbit" -> orbit(host, type, sleeping, pipeline, mass, dt, scale);
             case "burn", "localBurn" -> {
                 force.set(command);
                 if (order.mode().equals("localBurn")) body.logicalPose().transformNormal(force);
@@ -354,7 +357,7 @@ public final class Satellite extends SavedData {
     }
 
     private void orbit(ServerSubLevel host, Celestial type, BeltData.Rock sleeping, PhysicsPipeline pipeline,
-                       double mass, double dt) {
+                       double mass, double dt, SystemScale scale) {
         if (type == null) return;
         double hostMass;
         if (sleeping != null) {
@@ -369,7 +372,7 @@ public final class Satellite extends SavedData {
             velocity.sub(pipeline.getLinearVelocity(host, scratch));
         }
         if (!(hostMass > 0 && Double.isFinite(hostMass)) || !position.isFinite() || !velocity.isFinite()) return;
-        double mean = StationKeeping.rate(type, hostMass, mass, radius);
+        double mean = StationKeeping.rate(type, hostMass, mass, radius, scale);
         double r = StationKeeping.orbitRadius(radius, eccentricity, phase);
         double rate = StationKeeping.angularRate(mean, radius, eccentricity, r);
         double radial = r * eccentricity * Math.sin(phase) * rate / (1 + eccentricity * Math.cos(phase));

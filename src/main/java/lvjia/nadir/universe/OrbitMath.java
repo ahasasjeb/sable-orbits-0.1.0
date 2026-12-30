@@ -7,11 +7,10 @@ public final class OrbitMath {
     public static final double G = 160.0;
     private static final double ORBIT_RATE = 1.0 / 36.0;
     public static final double SOLAR_G = 0.02 * ORBIT_RATE * ORBIT_RATE;
-    static final double DISTANCE_SCALE = 1.5;
-    public static final double MASS_SCALE = 4096;
-    // Kepler's law: GM must grow as distance cubed to preserve the orbital clock.
-    // Actual inertia still uses the full mass increase for collisions and external impulses.
-    public static final double PLANET_G = SOLAR_G * DISTANCE_SCALE * DISTANCE_SCALE * DISTANCE_SCALE / MASS_SCALE;
+    public static final double MASS_SCALE = SystemScale.EXPANDED.massScale();
+    // Calibrated in the 375-block layout. At fixed density and orbital clock, mass (and thus GM)
+    // grows as length cubed. Keep G unchanged: scaling both mass and G would count expansion twice.
+    public static final double PLANET_G = SOLAR_G * 1.5 * 1.5 * 1.5 / 4096;
     static final double SOFTENING = 1.0;
     static final double MAX_PAIR_ACCELERATION = 100.0;
 
@@ -33,18 +32,22 @@ public final class OrbitMath {
     /** Distances in blocks, angles in radians. The orbital plane is XZ with +Y up. */
     record Elements(double axis, double eccentricity, double tilt, double longitude, double periapsis, double node) {
         static Elements solar(double au, double e, double inclination, double longitude, double perihelion, double node) {
-            double axis = au * Celestial.AU;
-            // Leave room above and below the orbital plane for the tilted satellite systems.
-            double maxHeight = (au > 5 && au < 31 ? 36 : 65) * DISTANCE_SCALE;
-            double tilt = Math.min(Math.toRadians(inclination), Math.asin(maxHeight / (axis * (1 + e))));
+            double axis = au * SystemScale.EXPANDED.au();
+            // Absolute world-height budgets: giant planets need space for inclined moons and rings.
+            double maxHeight = au > 5 && au < 31 ? 72 : 112;
+            double tilt = Math.min(Math.toRadians(inclination), Math.asin(Math.min(1, maxHeight / (axis * (1 + e)))));
             return new Elements(axis, e, -tilt, Math.toRadians(longitude), Math.toRadians(perihelion), Math.toRadians(node));
         }
 
         // The inner orbit is already in blocks. For softened gravity T scales as (r² + ε²)^(3/4).
         Elements resonant(double periodRatio, double phase, double e) {
-            double epsilon2 = SOFTENING * SOFTENING;
-            double radius = Math.sqrt((axis * axis + epsilon2) * Math.pow(periodRatio, 4.0 / 3.0) - epsilon2);
+            double radius = resonantAxis(axis, periodRatio);
             return new Elements(radius, e, tilt, Math.toRadians(phase), periapsis, node);
+        }
+
+        static double resonantAxis(double inner, double ratio) {
+            double epsilon2 = SOFTENING * SOFTENING;
+            return Math.sqrt((inner * inner + epsilon2) * Math.pow(ratio, 4.0 / 3.0) - epsilon2);
         }
 
         State initial(double circularSpeed) {

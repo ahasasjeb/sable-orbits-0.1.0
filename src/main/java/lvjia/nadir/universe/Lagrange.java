@@ -22,7 +22,7 @@ public enum Lagrange {
         return name().toLowerCase(Locale.ROOT);
     }
 
-    public State locate(PhysicsPipeline pipeline, ServerSubLevel sun, ServerSubLevel planet, Celestial localHost) {
+    public State locate(PhysicsPipeline pipeline, ServerSubLevel sun, ServerSubLevel planet, Celestial localHost, SystemScale layout) {
         Vector3d origin = Nadir.center(sun);
         Vector3d drift = pipeline.getLinearVelocity(sun, new Vector3d());
         Vector3d separation = Nadir.center(planet).sub(origin);
@@ -33,7 +33,7 @@ public enum Lagrange {
         if (angle != 0) {
             relative = relative.rotated(angle);
         } else {
-            double scale = collinear(r2, sun.getMassTracker().getMass(), planet.getMassTracker().getMass(), localHost);
+            double scale = collinear(r2, sun.getMassTracker().getMass(), planet.getMassTracker().getMass(), localHost, layout);
             separation.mul(scale);
             motion.mul(scale);
         }
@@ -42,7 +42,7 @@ public enum Lagrange {
 
     // Solve along the line from the Sun (x=0) to the planet (x=1). Use the
     // same softening and near-planet gravity as a free test block in Gravity.
-    private double collinear(double r2, double sunMass, double planetMass, Celestial host) {
+    private double collinear(double r2, double sunMass, double planetMass, Celestial host, SystemScale layout) {
         double low = this == L3 ? -2 : 0;
         double high = this == L3 ? 0 : 1;
         if (this == L2) {
@@ -51,21 +51,21 @@ public enum Lagrange {
         }
         double mass = sunMass + planetMass;
         double barycenter = planetMass / mass;
-        double rate2 = coefficient(r2, mass, host);
+        double rate2 = coefficient(r2, mass, host, layout);
         for (int i = 0; i < 52; i++) {
             double x = (low + high) * 0.5;
             double dx = x - 1;
             double balance = (x - barycenter) * rate2
-                    - x * coefficient(r2 * x * x, sunMass, Celestial.SUN)
-                    - dx * coefficient(r2 * dx * dx, planetMass, host);
+                    - x * coefficient(r2 * x * x, sunMass, Celestial.SUN, layout)
+                    - dx * coefficient(r2 * dx * dx, planetMass, host, layout);
             if (balance > 0) high = x;
             else low = x;
         }
         return (low + high) * 0.5;
     }
 
-    private static double coefficient(double r2, double mass, Celestial host) {
-        double gravity = OrbitMath.PLANET_G + host.localGravity(r2);
+    private static double coefficient(double r2, double mass, Celestial host, SystemScale layout) {
+        double gravity = OrbitMath.PLANET_G + host.localGravity(r2, layout);
         return mass * OrbitMath.gravityFactor(r2, gravity);
     }
 }

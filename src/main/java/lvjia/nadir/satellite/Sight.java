@@ -8,7 +8,6 @@ import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.FragmentPieces;
 import lvjia.nadir.universe.Fragments;
 import lvjia.nadir.universe.SolarSystem;
-import lvjia.nadir.universe.WaterPlanet;
 import org.joml.Intersectiond;
 import org.joml.Quaterniond;
 import org.joml.Vector2d;
@@ -48,7 +47,7 @@ public final class Sight {
         for (ServerSubLevel body : container.getAllSubLevels()) {
             Celestial type = system.typeOf(body);
             if (type == null || type == Celestial.SATELLITE || body.isRemoved()) continue;
-            int side = type == Celestial.WATER ? WaterPlanet.side(body) : type.side;
+            int side = system.side(type, body);
             var pose = body.logicalPose();
             var rotation = new Quaterniond(pose.orientation());
             var center = Celestial.center(body, pose, Math.max(side, 1));

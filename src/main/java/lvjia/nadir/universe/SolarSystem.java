@@ -99,6 +99,19 @@ public final class SolarSystem {
         });
     }
 
+    public SystemScale scale() {
+        return belt.scale;
+    }
+
+    // Sable may query material inertia while restoring plots, before the first level tick.
+    public static SystemScale savedScale(ServerLevel level) {
+        return BeltData.get(level).scale;
+    }
+
+    public int side(Celestial type, ServerSubLevel body) {
+        return type == WATER ? WaterPlanet.side(body) : type == null ? 0 : scale().side(type);
+    }
+
     public boolean hasSatellites() {
         return flight.id() != null || !users.craft.isEmpty();
     }
@@ -184,7 +197,9 @@ public final class SolarSystem {
     }
 
     public void generate(ServerSubLevelContainer container) {
-        if (!exists()) new SystemGenerator(this).generate(container, belt);
+        if (exists()) return;
+        belt.startNewSystem();
+        new SystemGenerator(this).generate(container, belt);
     }
 
     public record Target(UUID id, Celestial type, int minimum) {}
@@ -195,7 +210,7 @@ public final class SolarSystem {
         members.forEach((id, type) -> {
             if (type == SATELLITE || !(container.getSubLevel(id) instanceof ServerSubLevel body)
                     || body.isRemoved() || body.getMassTracker().isInvalid()) return;
-            int side = type == WATER ? WaterPlanet.side(body) : type.side;
+            int side = side(type, body);
             int minimum = side > 0 ? (int) Math.ceil(Math.sqrt(3) * side / 2) + 3 : type.fragment() ? 6 : 10;
             targets.add(new Target(id, type, minimum));
         });
@@ -223,7 +238,7 @@ public final class SolarSystem {
         if (container.getSubLevel(contact.id()) instanceof ServerSubLevel body && !body.isRemoved()) {
             var type = typeOf(body);
             if (type != null) {
-                int side = type == WATER ? WaterPlanet.side(body) : type.side;
+                int side = side(type, body);
                 return Celestial.center(body, body.logicalPose(), Math.max(1, side));
             }
         }
@@ -233,7 +248,7 @@ public final class SolarSystem {
     private Contact contact(ServerSubLevel body, PhysicsPipeline pipeline) {
         if (body.isRemoved() || body.getMassTracker().isInvalid()) return null;
         Celestial type = typeOf(body);
-        int side = type == WATER ? WaterPlanet.side(body) : type == null ? 0 : type.side;
+        int side = side(type, body);
         var center = Nadir.center(body);
         var box = body.boundingBox();
         double r = side > 0 ? side * Math.sqrt(3) / 2 : Math.sqrt(Vector3d.lengthSquared(
@@ -263,7 +278,7 @@ public final class SolarSystem {
         Celestial type = rock == null ? members.get(id) : rock.type();
         var container = SubLevelContainer.getContainer(body.getLevel());
         ServerSubLevel host = id != null && container.getSubLevel(id) instanceof ServerSubLevel b ? b : null;
-        flight.correct(body, center, mass, impulse, host, type, rock, pipeline, dt);
+        flight.correct(body, center, mass, impulse, host, type, rock, pipeline, dt, scale());
     }
 
     void register(ServerSubLevelContainer container, ServerSubLevel body, Celestial type) {
@@ -407,7 +422,7 @@ public final class SolarSystem {
         members.forEach((id, type) -> {
             if (!(container.getSubLevel(id) instanceof ServerSubLevel body) || body.isRemoved()) return;
             Pose3d pose = body.logicalPose();
-            int side = type == WATER ? WaterPlanet.side(body) : type.side;
+            int side = side(type, body);
             long pieces = side == 0 ? FragmentPieces.mask(body, type) : 0;
             entries.add(new SystemSnapshot.Entry(id, type, Celestial.center(body, pose, Math.max(1, side)),
                     new Quaternionf(pose.orientation()), pieces, side, type == SATELLITE ? flight.jets() : 0, null));

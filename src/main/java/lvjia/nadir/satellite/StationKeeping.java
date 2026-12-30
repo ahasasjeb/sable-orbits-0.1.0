@@ -2,19 +2,60 @@ package lvjia.nadir.satellite;
 
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.OrbitMath;
+import lvjia.nadir.universe.SystemScale;
 import org.joml.Vector3d;
 
 /** Horizontal circular reference in the moving primary's frame. All rates are per second. */
 public final class StationKeeping {
-    public static final int DEFAULT_RADIUS = 32;
+    private static final double CUBE_RADIUS = Math.sqrt(3) / 2;
+    private static final double[][] MOON_ENVELOPE = moonEnvelopes();
     static final int MAX_RADIUS = 512;
     static final double MAX_FORCE = 512;
 
     private StationKeeping() {}
 
-    public static double rate(Celestial type, double hostMass, double mass, double radius) {
+    /** A parking orbit is a starting suggestion, not a restriction on player-planned transfers. */
+    public static int earthParkingRadius(SystemScale scale) {
+        return parkingRadius(Celestial.EARTH, scale.side(Celestial.EARTH) * CUBE_RADIUS, scale);
+    }
+
+    static int parkingRadius(Celestial primary, double measuredRadius, SystemScale scale) {
+        double outer = Math.max(measuredRadius, outerMoonRadius(primary, scale));
+        // Four actual blocks for the three-block probe and maneuvering clearance. Hardware does not scale.
+        return Math.max(6, (int) Math.ceil(outer) + 4);
+    }
+
+    /** The outer surface of the furthest preset moon, with measured tidal allowance. No craft margin. */
+    public static double outerMoonRadius(Celestial primary, SystemScale scale) {
+        return MOON_ENVELOPE[scale.ordinal()][primary.ordinal()];
+    }
+
+    // Immutable preset envelopes, independent of individual worlds or live contacts.
+    // Keep frequent onboard inspect() calls O(1) even when many computers poll the same target.
+    private static double[][] moonEnvelopes() {
+        var scales = SystemScale.values();
+        var bodies = Celestial.values();
+        var result = new double[scales.length][bodies.length];
+        for (var scale : scales) {
+            var outer = result[scale.ordinal()];
+            for (var moon : bodies) {
+                if (moon.primary == null) continue;
+                int parent = moon.primary.ordinal();
+                // Named asteroid moons are small block models rather than preset cubes.
+                double radius = Math.max(2.5, scale.side(moon) * CUBE_RADIUS);
+                double orbit = scale.apoapsis(moon);
+                // The expanded Moon's solar-tide excursion reaches ~49.71 blocks in four nominal periods,
+                // beyond its 47.22-block seed apoapsis. Budget 7% on this orbit, not on craft dimensions.
+                if (moon == Celestial.MOON && scale == SystemScale.EXPANDED) orbit *= 1.07;
+                outer[parent] = Math.max(outer[parent], orbit + radius);
+            }
+        }
+        return result;
+    }
+
+    public static double rate(Celestial type, double hostMass, double mass, double radius, SystemScale scale) {
         double r2 = radius * radius;
-        double gravity = OrbitMath.pairGravity(type, null) + type.localGravity(r2);
+        double gravity = OrbitMath.pairGravity(type, null) + type.localGravity(r2, scale);
         // Ice, Trojans and sleeping rocks don't attract the craft in the gravity solver.
         double pairMass = type.fragment() ? hostMass : hostMass + mass;
         return OrbitMath.circularRelativeSpeed(r2, pairMass, 0, gravity) / radius;

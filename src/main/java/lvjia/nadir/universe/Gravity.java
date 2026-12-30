@@ -24,7 +24,7 @@ public final class Gravity {
         final Celestial localSource;
         final boolean planet, satellite;
 
-        Node(ServerSubLevel body, double mass, Vector3d center, Celestial type) {
+        Node(ServerSubLevel body, double mass, Vector3d center, Celestial type, SystemScale scale) {
             this.body = body;
             this.center = center;
             this.mass = mass;
@@ -32,7 +32,7 @@ public final class Gravity {
             left = right = null;
             satellite = type == Celestial.SATELLITE;
             planet = type != null && type.side > 0;
-            localSource = type != null && type.localGravity(0) != 0 ? type : null;
+            localSource = type != null && type.localGravity(0, scale) != 0 ? type : null;
         }
 
         Node(Node left, Node right) {
@@ -66,6 +66,7 @@ public final class Gravity {
     }
 
     public void step(List<ServerSubLevel> bodies, PhysicsPipeline pipeline, SolarSystem solar) {
+        var scale = solar == null ? SystemScale.LEGACY : solar.scale();
         List<Node> nodes = new ArrayList<>(bodies.size());
         List<ServerSubLevel> fragments = new ArrayList<>();
         for (ServerSubLevel body : bodies) {
@@ -78,7 +79,7 @@ public final class Gravity {
             } else {
                 Vector3d center = Nadir.center(body);
                 if (!center.isFinite()) continue;
-                Node node = new Node(body, mass, center, type);
+                Node node = new Node(body, mass, center, type, scale);
                 nodes.add(node);
             }
         }
@@ -106,7 +107,7 @@ public final class Gravity {
             if (host.localSource == null) continue;
             for (Node neighbor : nodes) {
                 double r2 = host.center.distanceSquared(neighbor.center);
-                double local = host.localSource.localGravity(r2);
+                double local = host.localSource.localGravity(r2, scale);
                 if (local == 0 || r2 < 1e-12) continue;
                 neighbor.center.sub(host.center, delta);
                 delta.mul(OrbitMath.impulseFactor(r2, host.mass, neighbor.mass, dt, local));
@@ -124,18 +125,18 @@ public final class Gravity {
         for (ServerSubLevel body : fragments) {
             double mass = body.getMassTracker().getMass();
             body.logicalPose().transformPosition(center.set(body.getMassTracker().getCenterOfMass()));
-            testParticleKick(nodes, center, impulse.zero());
+            testParticleKick(nodes, center, impulse.zero(), scale);
             apply(body, impulse.mul(mass), mass, pipeline, solar);
         }
     }
 
-    private void testParticleKick(List<Node> sources, Vector3d position, Vector3d velocity) {
+    private void testParticleKick(List<Node> sources, Vector3d position, Vector3d velocity, SystemScale scale) {
         for (Node source : sources) {
             source.center.sub(position, delta);
             double r2 = delta.lengthSquared();
             if (!(r2 >= 1e-12 && Double.isFinite(r2))) continue;
             double g = source.planet ? OrbitMath.PLANET_G : gravity;
-            if (source.localSource != null) g += source.localSource.localGravity(r2);
+            if (source.localSource != null) g += source.localSource.localGravity(r2, scale);
             velocity.fma(dt * OrbitMath.testParticleFactor(r2, source.mass, g), delta);
         }
     }

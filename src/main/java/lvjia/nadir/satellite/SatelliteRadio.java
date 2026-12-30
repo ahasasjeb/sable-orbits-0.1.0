@@ -155,8 +155,9 @@ public final class SatelliteRadio implements ILuaAPI, PacketReceiver, PacketSend
         } else {
             var earth = solar.find(container, Celestial.EARTH);
             if (earth == null) return null;
-            destination = Celestial.center(earth, earth.logicalPose(), Celestial.EARTH.side)
-                    .add(Celestial.EARTH.side * Math.sqrt(3) * 0.5 + 1, 0, 0);
+            int side = solar.side(Celestial.EARTH, earth);
+            destination = Celestial.center(earth, earth.logicalPose(), side)
+                    .add(side * Math.sqrt(3) * 0.5 + 1, 0, 0);
         }
         solar.sight.sample(solar, container);
         return RadioPath.find(source, destination, () -> repeaters(body), cost,

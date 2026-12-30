@@ -3,6 +3,7 @@ package lvjia.nadir.client;
 import lvjia.nadir.network.OrbitFrame;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.OrbitMath;
+import lvjia.nadir.universe.SystemScale;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
@@ -19,6 +20,7 @@ final class OrbitPrediction {
     private static final class Particle {
         final Celestial type;
         final Celestial gravitySource;
+        final SystemScale scale;
         final double mass;
         final Vector3d position;
         final Vector3d velocity;
@@ -27,9 +29,10 @@ final class OrbitPrediction {
         int lastStep = STEPS;
         int stride = 4;
 
-        Particle(OrbitFrame.Body body) {
+        Particle(OrbitFrame.Body body, SystemScale scale) {
+            this.scale = scale;
             type = body.type();
-            gravitySource = type != null && type.localGravity(0) > 0 ? type : null;
+            gravitySource = type != null && type.localGravity(0, scale) > 0 ? type : null;
             mass = body.mass();
             position = new Vector3d(body.position());
             velocity = new Vector3d(body.velocity());
@@ -43,7 +46,7 @@ final class OrbitPrediction {
             // Estimate a period only to limit overdraw. All positions come from the integration.
             double r2 = position.distanceSquared(focus.position);
             double gravity = OrbitMath.pairGravity(type, focus.type);
-            if (focus.gravitySource != null) gravity += focus.gravitySource.localGravity(r2);
+            if (focus.gravitySource != null) gravity += focus.gravitySource.localGravity(r2, scale);
             double frequency = Math.sqrt(OrbitMath.gravityFactor(r2, gravity) * (mass + focus.mass));
             double period = Math.TAU / frequency;
             double span = type == Celestial.ICE ? period / 14 : period;
@@ -69,7 +72,7 @@ final class OrbitPrediction {
         Vector3d delta = new Vector3d();
         for (var body : frame.bodies()) {
             if (!body.position().isFinite() || !body.velocity().isFinite()) continue;
-            Particle particle = new Particle(body);
+            Particle particle = new Particle(body, frame.scale());
             particles.add(particle);
             if (body.mass() == 0) {
                 fragments.add(particle);
@@ -100,8 +103,8 @@ final class OrbitPrediction {
                 double r2 = delta.lengthSquared();
                 if (r2 < 1e-12) continue;
                 double gravity = OrbitMath.pairGravity(a.type, b.type);
-                if (a.gravitySource != null) gravity += a.gravitySource.localGravity(r2);
-                if (b.gravitySource != null) gravity += b.gravitySource.localGravity(r2);
+                if (a.gravitySource != null) gravity += a.gravitySource.localGravity(r2, a.scale);
+                if (b.gravitySource != null) gravity += b.gravitySource.localGravity(r2, b.scale);
                 double impulse = OrbitMath.impulseFactor(r2, a.mass, b.mass, dt, gravity);
                 a.velocity.fma(impulse / a.mass, delta);
                 b.velocity.fma(-impulse / b.mass, delta);
@@ -113,7 +116,7 @@ final class OrbitPrediction {
                 double r2 = delta.lengthSquared();
                 if (r2 < 1e-12) continue;
                 double gravity = OrbitMath.pairGravity(fragment.type, source.type);
-                if (source.gravitySource != null) gravity += source.gravitySource.localGravity(r2);
+                if (source.gravitySource != null) gravity += source.gravitySource.localGravity(r2, source.scale);
                 fragment.velocity.fma(dt * OrbitMath.testParticleFactor(r2, source.mass, gravity), delta);
             }
         }

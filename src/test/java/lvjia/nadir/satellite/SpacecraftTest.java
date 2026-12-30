@@ -1,5 +1,6 @@
 package lvjia.nadir.satellite;
 
+import lvjia.nadir.universe.SystemScale;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
@@ -29,6 +30,21 @@ class SpacecraftTest {
         power.restore(Double.NaN);
         assertEquals(0, power.charge);
         assertFalse(power.spend(-1));
+    }
+
+    @Test void hardwareRangeDoesNotScaleWithPlanetDistances() {
+        assertEquals(8192, RadioPath.RANGE);
+        for (var scale : SystemScale.values()) {
+            var earth = new Vector3d(scale.au(), 0, 0);
+            var target = new Vector3d(19.2 * scale.au(), 0, 0);
+            var direct = RadioPath.find(earth, target, List::of, 1, (a, b) -> true);
+            if (scale == SystemScale.LEGACY) assertTrue(direct != null && direct.isEmpty());
+            else {
+                assertNull(direct);
+                var relay = new RadioPath.Node(earth.lerp(target, 0.5, new Vector3d()), new PowerBus());
+                assertEquals(List.of(relay.power()), RadioPath.find(earth, target, () -> List.of(relay), 1, (a, b) -> true));
+            }
+        }
     }
 
     @Test void shortestPoweredRelayAvoidsOpaquePlanet() {

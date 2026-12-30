@@ -28,13 +28,14 @@ public enum Celestial {
     HAUMEA(5, 43.12, 0.20, 28.21, 66, 2, 122),
     MAKEMAKE(5, 45.37, 0.16, 28.99, 230, 15, 79),
     ERIS(5, 67.94, 0.43, 43.97, 135, 187, 36),
-    // Satellites retain game-scale separations and their resonance phases.
-    MOON(4, EARTH, 14, 15, 5.15, 0.0549),
+    // Local moon systems have a separate playable length scale. Use phase/eccentricity seeds,
+    // reserving a low lunar orbit around Earth's Moon and the measured Phobos/Deimos distance ratio.
+    MOON(4, EARTH, 14, 15, 5.15, 0.0549, 12, 0),
     PHOBOS(2, MARS, 8.5, 35, 1, 0.0151),
-    DEIMOS(2, MARS, 12, 206, 1, 0.0003),
+    DEIMOS(2, MARS, 12, 206, 1, 0.0003, 2, PHOBOS.orbit.axis() * (23457.0 / 9375.0)),
     IO(4, JUPITER, 28, 0, 3, 0.0041),
-    EUROPA(4, JUPITER, IO.orbit.resonant(2, 60, 0.0094)),
-    GANYMEDE(6, JUPITER, IO.orbit.resonant(4, 180, 0.0013)),
+    EUROPA(4, JUPITER, IO, 2, 60, 0.0094),
+    GANYMEDE(6, JUPITER, IO, 4, 180, 0.0013),
     CALLISTO(5, JUPITER, 92, 288, 3, 0.0074),
     ENCELADUS(3, SATURN, 47, 80, 27, 0.0047),
     TITAN(6, SATURN, 78, 205, 27, 0.0288),
@@ -55,7 +56,6 @@ public enum Celestial {
     SATELLITE(0);
 
     public static final int ATLAS_ROWS = KUIPER.ordinal();
-    public static final double AU = 250 * OrbitMath.DISTANCE_SCALE;
     private static final Map<String, Celestial> BY_ID = new HashMap<>();
     static {
         for (Celestial type : values()) BY_ID.put(type.id(), type);
@@ -67,31 +67,66 @@ public enum Celestial {
         return type;
     }
 
-    public final int side; // Zero for block models, -1 for the template-sized water planet.
-    public final double surfaceMassScale;
+    /** Geometry for generation (positive), block model (0), or the variable-size water world (-1). */
+    public final int side;
+    final int legacySide;
+    final double legacyAxis;
+    private final double surfaceMass, legacySurfaceMass;
     private final String id = name().toLowerCase(Locale.ROOT);
     public final Celestial primary;
     final OrbitMath.Elements orbit;
 
     Celestial(int side) {
-        this(side, null, null);
+        this(side, null, null, 0);
     }
 
     Celestial(int side, double au, double e, double inclination, double longitude, double perihelion, double node) {
-        this(side, null, OrbitMath.Elements.solar(au, e, inclination, longitude, perihelion, node));
+        this(side, null, OrbitMath.Elements.solar(au, e, inclination, longitude, perihelion, node),
+                au * SystemScale.LEGACY.au());
     }
 
     Celestial(int side, Celestial primary, double radius, double phase, double tilt, double e) {
-        this(side, primary, new OrbitMath.Elements(primary.side > 0 ? radius * OrbitMath.DISTANCE_SCALE : radius,
-                e, Math.toRadians(tilt), Math.toRadians(phase), 0, 0));
+        this(side, primary, radius, phase, tilt, e, 2, 0);
     }
 
-    Celestial(int referenceSide, Celestial primary, OrbitMath.Elements orbit) {
-        side = referenceSide > 0 ? (int) Math.round(OrbitMath.DISTANCE_SCALE * referenceSide) : referenceSide;
-        // Compensate for rounding and hollow interiors so every preset gains the same factor.
-        surfaceMassScale = side > 0 ? OrbitMath.MASS_SCALE * blockCount(referenceSide) / blockCount(side) : 1;
+    Celestial(int side, Celestial primary, double radius, double phase, double tilt, double e,
+              double clearance, double minimumAxis) {
+        this(side, primary, moonElements(side, primary, radius, phase, tilt, e, clearance, minimumAxis),
+                primary.side > 0 ? SystemScale.LEGACY.length(radius) : radius);
+    }
+
+    private static OrbitMath.Elements moonElements(int side, Celestial primary, double radius, double phase,
+                                                    double tilt, double e, double clearance, double minimumAxis) {
+        double axis = radius; // the two mineable asteroid models keep their actual block-scale binary
+        if (primary.side > 0) {
+            double contact = (primary.side + SystemScale.EXPANDED.roundedSide(side)) * Math.sqrt(3) / 2;
+            axis = Math.max(SystemScale.EXPANDED.length(radius), (contact + clearance) / (1 - e));
+        }
+        return new OrbitMath.Elements(Math.max(axis, minimumAxis), e, Math.toRadians(tilt),
+                Math.toRadians(phase), 0, 0);
+    }
+
+    Celestial(int side, Celestial primary, Celestial inner, double ratio, double phase, double e) {
+        this(side, primary, inner.orbit.resonant(ratio, phase, e), OrbitMath.Elements.resonantAxis(inner.legacyAxis, ratio));
+    }
+
+    Celestial(int referenceSide, Celestial primary, OrbitMath.Elements orbit, double legacyAxis) {
+        side = SystemScale.EXPANDED.roundedSide(referenceSide);
+        legacySide = SystemScale.LEGACY.roundedSide(referenceSide);
+        this.legacyAxis = legacyAxis;
         this.primary = primary;
         this.orbit = orbit;
+        // Keep density and mass ratios, despite whole-block rounding and the shell/solid threshold.
+        surfaceMass = surfaceMass(SystemScale.EXPANDED, referenceSide, side);
+        legacySurfaceMass = surfaceMass(SystemScale.LEGACY, referenceSide, legacySide);
+    }
+
+    private static double surfaceMass(SystemScale scale, int referenceSide, int actualSide) {
+        return actualSide > 0 ? scale.massScale() * blockCount(referenceSide) / blockCount(actualSide) : 1;
+    }
+
+    public double surfaceMassScale(SystemScale scale) {
+        return scale == SystemScale.LEGACY ? legacySurfaceMass : surfaceMass;
     }
 
     private static int blockCount(int edge) {
@@ -142,7 +177,17 @@ public enum Celestial {
 
     // Keep satellite orbits bound and Mercury/Venus L1 and L2 outside the enlarged cubes.
     // Any nearby player structure experiences the same extra acceleration.
-    public double localGravity(double distanceSquared) {
+    // Extra clearance for playable moons must not silently double their orbital clocks. Stretch
+    // the existing local field in length and effective GM; leave interplanetary gravity untouched.
+    private static final double EARTH_STRETCH = relativeStretch(MOON);
+    private static final double MARS_STRETCH = relativeStretch(PHOBOS);
+    private static final double JUPITER_STRETCH = relativeStretch(IO);
+
+    private static double relativeStretch(Celestial satellite) {
+        return satellite.orbit.axis() / (satellite.legacyAxis * (SystemScale.EXPANDED.au() / SystemScale.LEGACY.au()));
+    }
+
+    public double localGravity(double distanceSquared, SystemScale scale) {
         double range = switch (this) {
             case DIDYMOS -> 10;
             case MERCURY -> 7;
@@ -151,7 +196,13 @@ public enum Celestial {
             case JUPITER -> 110;
             default -> 0;
         };
-        if (side > 0) range *= OrbitMath.DISTANCE_SCALE;
+        double stretch = scale == SystemScale.LEGACY ? 1 : switch (this) {
+            case EARTH -> EARTH_STRETCH;
+            case MARS -> MARS_STRETCH;
+            case JUPITER -> JUPITER_STRETCH;
+            default -> 1;
+        };
+        if (side > 0) range = scale.length(range) * stretch;
         if (range == 0 || distanceSquared >= 4 * range * range) return 0;
         double falloff = Math.min(1, 2 - Math.sqrt(distanceSquared) / range);
         // Keep Earth and Mars light enough to avoid destabilising the inner planets.
@@ -162,7 +213,7 @@ public enum Celestial {
             case JUPITER -> 3;
             default -> 62.5;
         };
-        return OrbitMath.pairGravity(this, null) * (nearMultiplier - 1) * falloff;
+        return OrbitMath.pairGravity(this, null) * (nearMultiplier * stretch * stretch * stretch - 1) * falloff;
     }
 
     public String id() {

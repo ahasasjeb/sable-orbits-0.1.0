@@ -118,8 +118,9 @@ public final class SceneCapture {
             poses.put(body, pose);
             var type = solar == null ? null : solar.typeOf(body);
             if (type != null && type.side > 0) {
-                var center = Celestial.center(body, body.logicalPose(), type.side);
-                var half = pose.half(type.side * .5, type.side * .5, type.side * .5);
+                int side = solar.side(type, body);
+                var center = Celestial.center(body, body.logicalPose(), side);
+                var half = pose.half(side * .5, side * .5, side * .5);
                 if (view.visible(center, half.length())) {
                     budget.add(384);
                     fixed.add(new CameraFrame.Cube(center, pose.rotation, half, type.ordinal(), 0, type == Celestial.SUN));

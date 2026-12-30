@@ -110,7 +110,7 @@ public final class OrbitCommands {
         if (sun == null || planet == null) return fail(source, "Sun or planet unavailable.");
         for (Lagrange point : Lagrange.values()) {
             if (view != null && point != view) continue;
-            var state = point.locate(container.physicsSystem().getPipeline(), sun, planet, type);
+            var state = point.locate(container.physicsSystem().getPipeline(), sun, planet, type, solar.scale());
             if (state == null) return fail(source, "No orbital plane for this pair.");
             Vector3d p = state.position();
             Vector3d v = state.velocity();
@@ -141,7 +141,7 @@ public final class OrbitCommands {
             Vector3d target = entry.center();
             double yaw = 0;
             if (type != Celestial.SUN && sun != null) {
-                Vector3d light = Celestial.center(sun, sun.logicalPose(), Celestial.SUN.side).sub(target);
+                Vector3d light = Celestial.center(sun, sun.logicalPose(), solar.scale().side(Celestial.SUN)).sub(target);
                 yaw = Math.atan2(light.x, -light.z) + Math.toRadians(25);
             }
             double distance = Math.max(24, entry.side() * switch (type) {
