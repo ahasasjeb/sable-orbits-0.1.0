@@ -61,10 +61,15 @@ final class CameraHardware {
     }
     static void emit(List<Part> model, SceneView.Pose pose, Vector3d origin, Quaterniond hinge,
                      Vector3d pivot, List<CameraFrame.Cube> result) {
+        emit(model, pose, origin, hinge, pivot, result, 0);
+    }
+
+    static void emit(List<Part> model, SceneView.Pose pose, Vector3d origin, Quaterniond hinge,
+                     Vector3d pivot, List<CameraFrame.Cube> result, float thermal) {
         for (Part p : model) {
             var c = hinge.transform(new Vector3d(p.center).sub(pivot)).add(pivot).add(origin);
             result.add(new CameraFrame.Cube(pose.world(c.x, c.y, c.z), new Quaterniond(pose.rotation).mul(hinge),
-                    pose.half(p.half.x, p.half.y, p.half.z), -1, p.rgb, false, 1, p.faces));
+                    pose.half(p.half.x, p.half.y, p.half.z), -1, p.rgb, false, 1, p.faces, thermal));
         }
     }
     private CameraHardware() {}

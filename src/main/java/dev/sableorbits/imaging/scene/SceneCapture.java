@@ -10,6 +10,8 @@ import dev.sableorbits.universe.Celestial;
 import dev.sableorbits.universe.Fragments;
 import dev.sableorbits.universe.SolarSystem;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.QuartPos;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -20,7 +22,8 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
@@ -29,6 +32,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.lighting.LevelLightEngine;
 import org.joml.Quaterniond;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
@@ -181,7 +185,7 @@ public final class SceneCapture {
         return entity instanceof ItemEntity ? 0xd2c29a : entity instanceof Player ? 0x779fa8
                 : entity instanceof Boat ? 0xa17b51 : entity instanceof LivingEntity ? 0x967e69 : 0xb9bab5;
     }
-    public List<CameraFrame.Cube> geometry() {
+    public List<CameraFrame.Cube> geometry(CameraFrame.Band band) {
         var result = new ArrayList<CameraFrame.Cube>() {
             @Override public boolean add(CameraFrame.Cube cube) {
                 if (size() >= MAX_PRIMITIVES) throw new IllegalArgumentException("Camera scene geometry budget exceeded");
@@ -189,7 +193,7 @@ public final class SceneCapture {
             }
         };
         for (var c : fixed) result.add(c);
-        for (var volume : volumes) volume.mesh(result);
+        for (var volume : volumes) volume.mesh(result, band == CameraFrame.Band.INFRARED);
         var materials = new IdentityHashMap<Block,BlockAppearance>();
         for (var rock : rocks) {
             if (Thread.currentThread().isInterrupted()) throw new IllegalStateException("Camera stopped");
@@ -203,17 +207,28 @@ public final class SceneCapture {
                 var look = materials.computeIfAbsent(p.block(), block ->
                         BlockAppearance.sample(block.defaultBlockState(), EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
                 var m = look.material();
-                result.add(new CameraFrame.Cube(center, rock.rotation, new Vector3d(.5), -1, m.color(), false, m.opacity()));
+                result.add(new CameraFrame.Cube(center, rock.rotation, new Vector3d(.5), -1, m.color(), false,
+                        m.opacity(), CameraFrame.ALL_FACES, m.thermal()));
             }
         }
         return result;
     }
 
     /** Dynamic shapes may query neighbours and block entities. This view only touches loaded data. */
-    private record LoadedOnly(ServerLevel level, ServerSubLevelContainer container) implements BlockGetter {
+    private record LoadedOnly(ServerLevel level, ServerSubLevelContainer container) implements BlockAndTintGetter {
         private LevelChunk chunk(BlockPos pos) {
             var p = new ChunkPos(pos);
             return container != null && container.inBounds(p) ? container.getChunk(p) : level.getChunkSource().getChunkNow(p.x, p.z);
+        }
+        @Override public float getShade(Direction face, boolean shade) { return level.getShade(face, shade); }
+        @Override public LevelLightEngine getLightEngine() { return level.getLightEngine(); }
+        @Override public int getBlockTint(BlockPos pos, ColorResolver color) {
+            var c = chunk(pos);
+            if (c == null) return 0xffffff;
+            int y = Math.clamp(pos.getY(), level.getMinBuildHeight(), level.getMaxBuildHeight()-1);
+            var biome = c.getNoiseBiome(QuartPos.fromBlock(pos.getX()), QuartPos.fromBlock(y),
+                    QuartPos.fromBlock(pos.getZ())).value();
+            return color.getColor(biome, pos.getX(), pos.getZ());
         }
         @Override public int getHeight() { return level.getHeight(); }
         @Override public int getMinBuildHeight() { return level.getMinBuildHeight(); }
