@@ -16,9 +16,13 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -96,6 +100,24 @@ public class SatelliteGameTest {
             h.assertTrue(level.isEmptyBlock(at.above()), "Satellite protection covered player build");
             // Keep this temporary plot out of the shared simulation until all other assertions finish.
             GravityFieldTest.runPlot(h, container);
+        });
+        h.runAfterDelay(360, () -> {
+            // A permanent satellite plot must tick ordinary machinery too, not
+            // just CC. Insert the item only after vanilla's 300-empty-tick limit.
+            h.assertTrue(level.players().isEmpty() && level.getForcedChunks().isEmpty(), "Space is not idle");
+            h.assertTrue(container.collectForceLoadedSubLevels().contains(craft), "Missing satellite loading ticket");
+            level.setBlockAndUpdate(at.above(), Blocks.CHEST.defaultBlockState());
+            level.setBlockAndUpdate(at.above(2), Blocks.HOPPER.defaultBlockState());
+            h.assertTrue(level.getBlockEntity(at.above(2)) instanceof HopperBlockEntity, "Could not install satellite hopper");
+            ((HopperBlockEntity) level.getBlockEntity(at.above(2))).setItem(0, new ItemStack(Items.COBBLESTONE));
+        });
+        h.runAfterDelay(420, () -> {
+            h.assertTrue(level.getBlockEntity(at.above()) instanceof ChestBlockEntity, "Satellite chest unloaded");
+            var chest = (ChestBlockEntity) level.getBlockEntity(at.above());
+            h.assertTrue(chest.getItem(0).is(Items.COBBLESTONE), "Satellite machinery stopped while Space was empty");
+            level.removeBlock(at.above(2), false);
+            level.removeBlock(at.above(), false);
+            System.out.println("SATELLITE_IDLE_MACHINERY_OK");
             h.succeed();
         });
     }
