@@ -11,6 +11,7 @@ final class RoomChunks<T> {
     private final int minX, minZ, width;
     private final Lookup<T> lookup;
     private final Object[] chunks;
+    private boolean disabled;
 
     RoomChunks(int x, int z, int reach, Lookup<T> lookup) {
         minX = (x - reach) >> 4;
@@ -23,6 +24,7 @@ final class RoomChunks<T> {
 
     @SuppressWarnings("unchecked")
     T get(int x, int z) {
+        if (disabled) return null;
         int cx = x >> 4, cz = z >> 4;
         int i = (cx - minX) + (cz - minZ) * width;
         Object known = chunks[i];
@@ -33,4 +35,8 @@ final class RoomChunks<T> {
         }
         return known == MISSING ? null : (T) known;
     }
+
+    // A potentially blocking ordinary-world lookup or a dynamic shape can run
+    // world tasks. Do not reuse any previously resolved column after that.
+    void disable() { disabled = true; }
 }

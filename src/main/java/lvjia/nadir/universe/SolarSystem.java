@@ -132,6 +132,10 @@ public final class SolarSystem {
         return belt.dormant.values();
     }
 
+    public boolean dormantMayApproach(Vector3d position, Vector3d velocity, double safeDistance, double seconds) {
+        return belt.mayApproach(position, velocity, safeDistance, seconds);
+    }
+
     void carryImpulse(ServerSubLevel body, Vector3d impulse, double mass, PhysicsPipeline pipeline) {
         var plot = (OrbitPrecision.Plot) body.getPlot();
         var state = plot.sableOrbits$motion();
@@ -351,7 +355,7 @@ public final class SolarSystem {
                 position.add(new Vector3d(motion.position).sub(pose.position()));
             }
             Vector3d spin = pipeline.getAngularVelocity(body, new Vector3d());
-            belt.dormant.put(id, new BeltData.Rock(id, type, position, velocity, new Quaterniond(pose.orientation()),
+            belt.putDormant(new BeltData.Rock(id, type, position, velocity, new Quaterniond(pose.orientation()),
                     spin, offset, pieces));
             belt.setDirty();
             awake.remove();

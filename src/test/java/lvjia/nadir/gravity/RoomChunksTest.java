@@ -73,4 +73,19 @@ final class RoomChunksTest {
         assertEquals(4, reads.size());
         assertTrue(reads.values().stream().allMatch(count -> count == 1));
     }
+
+    @Test void fallingBackNeverReusesAnyPreviouslyCachedColumn() {
+        var reads = new int[1];
+        var chunks = new RoomChunks<>(15, 15, 17, (x, z) -> {
+            reads[0]++;
+            return x == 0 ? "loaded" : null;
+        });
+        assertEquals("loaded", chunks.get(15, 15));
+        assertNull(chunks.get(16, 15));
+        chunks.disable();
+        assertNull(chunks.get(15, 15), "Old loaded column must not survive fallback");
+        assertNull(chunks.get(16, 15));
+        assertNull(chunks.get(15, 16));
+        assertEquals(2, reads[0], "Disabled cache must leave all further lookups to the original resolver");
+    }
 }

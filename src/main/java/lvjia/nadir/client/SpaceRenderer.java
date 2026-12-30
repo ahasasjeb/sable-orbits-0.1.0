@@ -506,30 +506,58 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         }
     }
 
+    // There are only two fixed halo gradients and 49 distinct ring endpoints.
+    // Keep the final endpoint at TAU (not zero), and the original float radius
+    // multiplication order, to preserve exactly the same vertex coordinates.
+    static final class Halo {
+        static final int SEGMENTS = 48;
+        static final int BANDS = 8;
+        private static final float[] X = new float[SEGMENTS + 1];
+        private static final float[] Y = new float[SEGMENTS + 1];
+        private static final int[][] COLORS = new int[2][BANDS + 1];
+
+        static {
+            for (int i = 0; i <= SEGMENTS; i++) {
+                double angle = i * Math.TAU / SEGMENTS;
+                X[i] = (float) Math.cos(angle);
+                Y[i] = (float) Math.sin(angle);
+            }
+            for (int type = 0; type < COLORS.length; type++) {
+                boolean star = type == 1;
+                int color = star ? 0xff983b : 0x60cfff;
+                COLORS[type][0] = color | (star ? 0xd0000000 : 0x90000000);
+                for (int band = 1; band <= BANDS; band++) {
+                    int alpha = (int) ((star ? 208 : 144) * Math.pow(1 - band / 8.0, 3));
+                    COLORS[type][band] = color | alpha << 24;
+                }
+            }
+        }
+
+        static float x(int segment, float radius) { return X[segment] * radius; }
+        static float y(int segment, float radius) { return Y[segment] * radius; }
+        static int tint(boolean star, int band) { return COLORS[star ? 1 : 0][band]; }
+    }
+
     private static void halo(BufferBuilder mesh, Matrix4f matrix, Celestial type, int side) {
         boolean star = type == SUN;
-        int color = star ? 0xff983b : 0x60cfff;
         float half = side * 0.5f;
-        for (int i = 0; i < 48; i++) {
-            double a = i * Math.TAU / 48;
-            double b = (i + 1) * Math.TAU / 48;
+        for (int i = 0; i < Halo.SEGMENTS; i++) {
             float radius = half;
-            int tint = color | (star ? 0xd0000000 : 0x90000000);
-            for (int band = 1; band <= 8; band++) {
+            int tint = Halo.tint(star, 0);
+            for (int band = 1; band <= Halo.BANDS; band++) {
                 float outer = half * (1 + band * (star ? 0.36f : 0.1f));
-                int alpha = (int) ((star ? 208 : 144) * Math.pow(1 - band / 8.0, 3));
-                int edge = color | alpha << 24;
-                radial(mesh, matrix, a, radius, tint);
-                radial(mesh, matrix, b, radius, tint);
-                radial(mesh, matrix, b, outer, edge);
-                radial(mesh, matrix, a, outer, edge);
+                int edge = Halo.tint(star, band);
+                radial(mesh, matrix, i, radius, tint);
+                radial(mesh, matrix, i + 1, radius, tint);
+                radial(mesh, matrix, i + 1, outer, edge);
+                radial(mesh, matrix, i, outer, edge);
                 radius = outer;
                 tint = edge;
             }
         }
     }
 
-    private static void radial(BufferBuilder mesh, Matrix4f matrix, double angle, float radius, int color) {
-        mesh.addVertex(matrix, (float) Math.cos(angle) * radius, (float) Math.sin(angle) * radius, 0).setColor(color);
+    private static void radial(BufferBuilder mesh, Matrix4f matrix, int segment, float radius, int color) {
+        mesh.addVertex(matrix, Halo.x(segment, radius), Halo.y(segment, radius), 0).setColor(color);
     }
 }

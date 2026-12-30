@@ -81,34 +81,51 @@ public final class GravityGenerator extends BlockEntity {
             // An unknown neighbour is not proof of a hull. Never load plot chunks to check.
             if (level.isOutsideBuildHeight(pos)) return true;
             BlockState state;
-            if (chunks == null) {
+            var chunk = chunks == null ? null : chunks.columns.get(pos.getX(), pos.getZ());
+            if (chunk != null) {
+                state = chunk.getBlockState(pos);
+            } else {
+                if (chunks != null) {
+                    if (chunks.plot) return true;
+                    // Ordinary columns which aren't fully ticking may change during a
+                    // blocking lookup. Keep the old resolver for the rest of this scan.
+                    chunks.columns.disable();
+                }
                 if (!level.hasChunkAt(pos)) return true;
                 state = level.getBlockState(pos);
-            } else {
-                var chunk = chunks.get(pos.getX(), pos.getZ());
-                if (chunk == null) return true;
-                state = chunk.getBlockState(pos);
             }
             if (state.isAir()) return true;
             if (state.hasProperty(BlockStateProperties.OPEN)) return state.getValue(BlockStateProperties.OPEN);
             // The real level is still required for contextual/dynamic collision shapes.
+            if (chunks != null && !chunks.plot && state.getBlock().hasDynamicShape()) chunks.columns.disable();
             return !state.isCollisionShapeFullBlock(level, pos);
         });
     }
 
-    private RoomChunks<LevelChunk> roomChunks(Level level) {
+    private record ScanColumns(RoomChunks<LevelChunk> columns, boolean plot) {}
+
+    private ScanColumns roomChunks(Level level) {
         if (!(level instanceof ServerLevel server)) return null;
         var container = SubLevelContainer.getContainer(server);
-        if (container == null) return null;
         // Include the outside neighbour tested at the edge of the flood. Plot coordinates
         // stay fixed while the sublevel translates or rotates in physical space.
         int reach = radius + 1;
         int x = worldPosition.getX(), z = worldPosition.getZ();
-        if (!container.inBounds((x - reach) >> 4, (z - reach) >> 4)
-                || !container.inBounds((x + reach) >> 4, (z + reach) >> 4)) return null;
-        // Sable's hasChunk and getChunk both resolve plot storage through this same lookup.
-        // Reuse the loaded columns only during this synchronous scan, including missing ones.
-        return new RoomChunks<>(x, z, reach, (cx, cz) -> container.getChunk(new ChunkPos(cx, cz)));
+        if (container != null && container.inBounds((x - reach) >> 4, (z - reach) >> 4)
+                && container.inBounds((x + reach) >> 4, (z + reach) >> 4)) {
+            // Sable's hasChunk and getChunk both resolve plot storage through this same lookup.
+            // Missing plot columns can be cached as before, without loading them.
+            return new ScanColumns(new RoomChunks<>(x, z, reach, (cx, cz) -> container.getChunk(new ChunkPos(cx, cz))), true);
+        }
+        return new ScanColumns(new RoomChunks<>(x, z, reach, (cx, cz) -> {
+            // At a plot boundary or a transitioning ordinary chunk, preserve the exact
+            // original hasChunkAt/getBlockState path instead of retaining uncertain data.
+            if (container != null && container.inBounds(cx, cz)
+                    || !server.getChunkSource().isPositionTicking(ChunkPos.asLong(cx, cz))
+                    || !server.hasChunk(cx, cz)) return null;
+            // Same first lookup as Level.getBlockState; only reuse the fully ticking column.
+            return server.getChunk(cx, cz);
+        }), false);
     }
 
     int cells() { return room.cardinality(); }
