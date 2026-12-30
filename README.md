@@ -1,4 +1,4 @@
-# Sable Orbits 0.1.0
+# Nadir 0.1.0
 
 Minecraft Java 1.21.1 · NeoForge 21.1.265 起（21.1 系列）· Sable 2.0.6 · Create 6.0.10 · Java 21。
 客户端和服务端的 mods 目录都需要 Sable、机械动力（Create）和本模组。机械动力航空学可选。
@@ -145,7 +145,7 @@ Minecraft Java 1.21.1 · NeoForge 21.1.265 起（21.1 系列）· Sable 2.0.6 ·
 
 ## 源码导航
 
-[Java 源码](src/main/java/dev/sableorbits) 的根包只保留模组入口和物品页。单元测试和 GameTest 使用相同的功能包名。
+[Java 源码](src/main/java/lvjia/nadir) 的根包只保留模组入口和物品页。单元测试和 GameTest 使用相同的功能包名。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -156,7 +156,7 @@ Minecraft Java 1.21.1 · NeoForge 21.1.265 起（21.1 系列）· Sable 2.0.6 ·
 | `command`、`network`、`client` | 管理指令、网络快照、远景渲染与轨道预测 |
 | `lab`、`mixin` | 飞行课世界初始化、Minecraft 与依赖模组的运行时挂钩 |
 
-[内置飞控和飞行课 Lua](src/main/resources/dev/sableorbits) 与 [CC 示例程序](src/main/resources/data/computercraft/lua/rom/programs/orbits) 可独立修改。新增设备时将注册、菜单和可选 CC 外设放在对应的功能包中，客户端屏幕和渲染器只在客户端注册。
+[内置飞控和飞行课 Lua](src/main/resources/lvjia/nadir) 与 [CC 示例程序](src/main/resources/data/computercraft/lua/rom/programs/orbits) 可独立修改。新增设备时将注册、菜单和可选 CC 外设放在对应的功能包中，客户端屏幕和渲染器只在客户端注册。
 
 ## 从源码构建
 

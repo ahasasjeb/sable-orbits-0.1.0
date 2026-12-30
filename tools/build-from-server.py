@@ -31,7 +31,7 @@ first = [neo/'neoforge-21.1.265-server.jar', mc/'server-1.21.1-20240808.144430-s
 for path in first:
     if not path.is_file():
         raise SystemExit(f'Missing server dependency: {path.name}')
-out = project/'build/libs/sable-orbits-neoforge-1.21.1-0.1.0.jar'
+out = project/'build/libs/nadir-neoforge-1.21.1-0.1.0.jar'
 out.parent.mkdir(parents=True,exist_ok=True)
 with TemporaryDirectory() as scratch:
     scratch = Path(scratch)
@@ -65,7 +65,7 @@ with TemporaryDirectory() as scratch:
         ('-unpacked.jar','-slim.jar','-srg.jar','-extra.jar','-fatjar.jar')) and f.name != 'server-1.21.1.jar')
     cp = os.pathsep.join(map(str, dict.fromkeys([*first,*nested,*rest])))
     classes = scratch/'classes'
-    source = project / 'src/main/java/dev/sableorbits'
+    source = project / 'src/main/java/lvjia/nadir'
     client_mixins = {'SpaceFlightMixin.java', 'TerminalWidgetMixin.java'}
     client_suffixes = ('Screen.java', 'Renderer.java', 'Client.java', 'Ponder.java')
     common = [str(path) for path in sorted(source.rglob('*.java'))

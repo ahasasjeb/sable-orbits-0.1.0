@@ -1,7 +1,7 @@
 {
   "required": true,
   "minVersion": "0.8",
-  "package": "dev.sableorbits.mixin",
+  "package": "lvjia.nadir.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "CameraChunkAccess", "FragmentPlotMixin", "RadioMixin", "OrbitLoadMixin", "OrbitStorageMixin", "RingMassMixin", "SpaceChunkMixin",
