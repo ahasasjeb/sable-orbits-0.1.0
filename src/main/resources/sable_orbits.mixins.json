@@ -4,7 +4,7 @@
   "package": "dev.sableorbits.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "FragmentPlotMixin", "RadioMixin", "OrbitLoadMixin", "OrbitStorageMixin", "RingMassMixin", "SpaceChunkMixin",
+    "CameraChunkAccess", "FragmentPlotMixin", "RadioMixin", "OrbitLoadMixin", "OrbitStorageMixin", "RingMassMixin", "SpaceChunkMixin",
     "SpaceEntityMixin", "SpaceLivingMixin", "SpacePlayerMixin", "SpaceStructureMixin",
     "SpaceItemMixin", "SpaceDragMixin", "SpaceInertiaMixin", "SpaceHookMixin",
     "SpaceBoatMixin", "SpaceCartMixin", "WaterSourceMixin", "WaterFlowMixin"

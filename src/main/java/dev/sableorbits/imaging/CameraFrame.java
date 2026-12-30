@@ -13,7 +13,25 @@ import javax.imageio.ImageIO;
 /** Software camera, independent of client render distance, the GPU and live level state. */
 public final class CameraFrame {
     public enum Band { OPTICAL, INFRARED, ULTRAVIOLET, DEPTH }
-    record Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint, boolean star) {}
+    // Face order: front (+Z), right (+X), back (-Z), left (-X), top (+Y), bottom (-Y).
+    public static final int ALL_FACES = 0x3f;
+
+    /** Geometry in the immutable exposure. Opacity applies to each visible surface. */
+    public record Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint,
+                       boolean star, float opacity, int faces) {
+        public Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint, boolean star) {
+            this(center, rotation, half, row, tint, star, 1, ALL_FACES);
+        }
+
+        public Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint, boolean star, float opacity) {
+            this(center, rotation, half, row, tint, star, opacity, ALL_FACES);
+        }
+
+        public Cube {
+            if (!(opacity >= 0 && opacity <= 1) || (faces & ~ALL_FACES) != 0)
+                throw new IllegalArgumentException("Invalid camera surface");
+        }
+    }
     record Photo(byte[] png, List<String> preview, byte[] print) {}
     static final int PRINT_WIDTH = 160, PRINT_HEIGHT = 90;
     static final int PRINT_BYTES = PRINT_WIDTH * PRINT_HEIGHT * 3;
@@ -73,27 +91,155 @@ public final class CameraFrame {
         planeY = Math.hypot(1, slopeY);
     }
 
+    private static final class StripeFaces {
+        final List<Face> opaque = new ArrayList<>();
+        final List<Face> transparent = new ArrayList<>();
+    }
+
     Photo render(List<Cube> scene) throws IOException {
-        var faces = new ArrayList<Face>();
-        for (var cube : scene) add(faces, cube);
+        var stripes = new StripeFaces[(height + STRIPE - 1) / STRIPE];
+        Arrays.setAll(stripes, ignored -> new StripeFaces());
+        int count = 0;
+        for (var cube : scene) {
+            if ((count++ & 255) == 0) checkInterrupted();
+            add(stripes, cube);
+        }
         int[] rgb = new int[width * STRIPE];
         float[] depth = new float[width * STRIPE];
+        TransparentSamples samples = null;
         var preview = new ArrayList<String>();
         byte[] print = new byte[PRINT_BYTES];
         try (var output = new PngWriter(width, height)) {
             for (int y = 0; y < height; y += STRIPE) {
-                if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Camera stopped");
-                int size = width * Math.min(STRIPE, height - y);
+                checkInterrupted();
+                int end = Math.min(height, y + STRIPE);
+                int size = width * (end - y);
                 if (band != Band.OPTICAL) Arrays.fill(rgb, 0, size, 0);
                 Arrays.fill(depth, 0, size, Float.POSITIVE_INFINITY);
-                for (var face : faces) if (face.top < y + STRIPE && face.bottom > y) face.draw(y, rgb, depth);
+                var stripe = stripes[y / STRIPE];
+                count = 0;
+                for (var face : stripe.opaque) {
+                    if ((count++ & 255) == 0) checkInterrupted();
+                    face.draw(y, 0, y, width, end, rgb, depth, null);
+                }
                 if (band == Band.OPTICAL) sky(y, rgb, depth);
-                for (int row = 0; row < STRIPE && y + row < height; row++) output.writeRow(rgb, row * width);
+                if (!stripe.transparent.isEmpty()) {
+                    if (samples == null) samples = new TransparentSamples(size);
+                    transparency(stripe.transparent, y, 0, y, width, end, rgb, depth, samples);
+                }
+                for (int row = 0; y + row < end; row++) output.writeRow(rgb, row * width);
                 preview(rgb, y, preview);
                 samplePrint(rgb, y, print);
                 progress = Math.min(99, (y + STRIPE) * 100 / height);
             }
             return new Photo(output.finish(), List.copyOf(preview), print);
+        }
+    }
+
+    private static void checkInterrupted() throws InterruptedIOException {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Camera stopped");
+    }
+
+    private void transparency(List<Face> faces, int stripe, int left, int top, int right, int bottom,
+                              int[] pixels, float[] depth, TransparentSamples samples) throws IOException {
+        checkInterrupted();
+        samples.reset(stripe, left, top, right, bottom);
+        int count = 0;
+        for (var face : faces) {
+            if ((count++ & 255) == 0) checkInterrupted();
+            if (face.draw(stripe, left, top, right, bottom, pixels, depth, samples)) continue;
+
+            // Too many transparent hits for one region. Subdivide and redo it
+            // without losing any layer or allocating an unbounded fragment buffer.
+            if (right - left > 1 && (right - left >= bottom - top || bottom - top == 1)) {
+                int middle = left + (right - left) / 2;
+                transparency(faces, stripe, left, top, middle, bottom, pixels, depth, samples);
+                transparency(faces, stripe, middle, top, right, bottom, pixels, depth, samples);
+            } else if (bottom - top > 1) {
+                int middle = top + (bottom - top) / 2;
+                transparency(faces, stripe, left, top, right, middle, pixels, depth, samples);
+                transparency(faces, stripe, left, middle, right, bottom, pixels, depth, samples);
+            } else {
+                throw new IOException("Camera pixel has too many transparent surfaces");
+            }
+            return;
+        }
+        samples.composite(stripe, left, top, right, bottom, pixels);
+    }
+
+    /** A bounded A-buffer for transparency, reused by every stripe and subregion. */
+    private final class TransparentSamples {
+        private static final int MAX_SAMPLES = 1 << 20;
+        private final int[] heads;
+        private float[] distances = new float[4096], alphas = new float[4096];
+        private int[] colours = new int[4096], next = new int[4096];
+        private long[] ordered = new long[16];
+        private int size;
+
+        TransparentSamples(int stripeSize) {
+            heads = new int[stripeSize];
+        }
+
+        void reset(int stripe, int left, int top, int right, int bottom) {
+            size = 0;
+            for (int y = top; y < bottom; y++) {
+                int start = (y - stripe) * width;
+                Arrays.fill(heads, start + left, start + right, -1);
+            }
+        }
+
+        boolean add(int pixel, float distance, int colour, float alpha) {
+            if (size == MAX_SAMPLES) return false;
+            if (size == distances.length) {
+                int capacity = Math.min(MAX_SAMPLES, size * 2);
+                distances = Arrays.copyOf(distances, capacity);
+                alphas = Arrays.copyOf(alphas, capacity);
+                colours = Arrays.copyOf(colours, capacity);
+                next = Arrays.copyOf(next, capacity);
+            }
+            distances[size] = distance;
+            alphas[size] = alpha;
+            colours[size] = colour;
+            next[size] = heads[pixel];
+            heads[pixel] = size++;
+            return true;
+        }
+
+        void composite(int stripe, int left, int top, int right, int bottom, int[] pixels) throws InterruptedIOException {
+            for (int y = top; y < bottom; y++) {
+                checkInterrupted();
+                int row = (y - stripe) * width;
+                for (int x = left; x < right; x++) {
+                    int pixel = row + x;
+                    if (heads[pixel] < 0) continue;
+                    int count = 0;
+                    for (int i = heads[pixel]; i >= 0; i = next[i]) {
+                        if (count == ordered.length) ordered = Arrays.copyOf(ordered, Math.min(MAX_SAMPLES, count * 2));
+                        // All distances are positive: floating-point bits preserve
+                        // their order. Indices retain the associated colour and alpha.
+                        ordered[count++] = (long) Float.floatToRawIntBits(distances[i]) << 32 | (long) i;
+                    }
+                    if (count > 1) Arrays.sort(ordered, 0, count);
+
+                    float remaining = 1, red = 0, green = 0, blue = 0;
+                    for (int j = 0; j < count && remaining > 0; j++) {
+                        int i = (int) ordered[j];
+                        int colour = colours[i];
+                        float weight = remaining * alphas[i];
+                        red += weight * (colour >> 16 & 255);
+                        green += weight * (colour >> 8 & 255);
+                        blue += weight * (colour & 255);
+                        remaining *= 1 - alphas[i];
+                    }
+                    int background = pixels[pixel];
+                    red += remaining * (background >> 16 & 255);
+                    green += remaining * (background >> 8 & 255);
+                    blue += remaining * (background & 255);
+                    pixels[pixel] = Math.clamp(Math.round(red), 0, 255) << 16
+                            | Math.clamp(Math.round(green), 0, 255) << 8
+                            | Math.clamp(Math.round(blue), 0, 255);
+                }
+            }
         }
     }
 
@@ -139,20 +285,37 @@ public final class CameraFrame {
                 Math.min(Math.nextDown(1.0), 0.5 + v * scale));
     }
 
-    private void add(List<Face> faces, Cube cube) {
+    private void add(StripeFaces[] stripes, Cube cube) {
+        if (cube.opacity == 0 || cube.faces == 0 || !cube.center.isFinite() || !cube.half.isFinite()
+                || cube.half.x <= 0 || cube.half.y <= 0 || cube.half.z <= 0) return;
         var center = view.transform(cube.center.sub(eye, new Vector3d()));
         double radius = cube.half.length();
         // Reject distant off-screen belt objects before allocating corners and faces.
         if (center.z > radius || Math.abs(center.x) + center.z * slopeX > radius * planeX
                 || Math.abs(center.y) + center.z * slopeY > radius * planeY) return;
+        // A complete opaque box needs its back faces only from the inside.
+        // Mesh surface carriers with explicit face masks do not describe a closed
+        // volume themselves, so their surviving faces must also be double-sided.
+        var localEye = cube.rotation.transformInverse(eye.sub(cube.center, new Vector3d()));
+        boolean doubleSided = cube.opacity < 1 || cube.faces != ALL_FACES || Math.abs(localEye.x) <= cube.half.x
+                && Math.abs(localEye.y) <= cube.half.y && Math.abs(localEye.z) <= cube.half.z;
+        boolean transparent = cube.opacity < 1 && band != Band.DEPTH;
+
         Vector3d[] corners = new Vector3d[8];
         for (int i = 0; i < 8; i++) {
             var vertex = new Vector3d((i & 1) * 2 - 1, (i & 2) - 1, (i & 4) / 2 - 1).mul(cube.half);
             corners[i] = view.transform(cube.rotation.transform(vertex)).add(center);
         }
         for (int i = 0; i < CORNERS.length; i++) {
-            Face face = new Face(cube, corners, i);
-            if (face.left < face.right && face.top < face.bottom) faces.add(face);
+            if ((cube.faces & 1 << i) == 0) continue;
+            Face face = new Face(cube, corners, i, doubleSided);
+            if (face.left >= face.right || face.top >= face.bottom) continue;
+            // A tiny face usually crosses one stripe. Never scan all scene faces
+            // again for each output stripe of a high-resolution exposure.
+            for (int stripe = face.top / STRIPE; stripe <= (face.bottom - 1) / STRIPE; stripe++) {
+                var faces = stripes[stripe];
+                (transparent ? faces.transparent : faces.opaque).add(face);
+            }
         }
     }
 
@@ -161,9 +324,10 @@ public final class CameraFrame {
         final int index;
         final Vector3d u, v, normal;
         final double plane, du, dv, light;
+        final int solidColour;
         int left = width, right, top = height, bottom;
 
-        Face(Cube cube, Vector3d[] corners, int index) {
+        Face(Cube cube, Vector3d[] corners, int index, boolean doubleSided) {
             this.cube = cube;
             this.index = index;
             int[] order = CORNERS[index];
@@ -176,8 +340,10 @@ public final class CameraFrame {
             v.div(v.lengthSquared());
             du = -u.dot(start);
             dv = -v.dot(start);
-            light = cube.star ? 1 : Math.max(0, normal.dot(view.transform(sun.sub(cube.center, new Vector3d())).normalize()));
-            if (plane >= 0) return;
+            var direction = view.transform(sun.sub(cube.center, new Vector3d()));
+            light = cube.star ? 1 : direction.lengthSquared() > 0 ? Math.max(0, normal.dot(direction.normalize())) : 0;
+            solidColour = cube.row < 0 && band != Band.DEPTH ? shade(cube.tint, light, cube.star, 0, 0, 0) : 0;
+            if (!doubleSided && plane >= 0) return;
             boolean behind = false, visible = false;
             for (int i : order) {
                 var p = corners[i];
@@ -204,10 +370,14 @@ public final class CameraFrame {
             bottom = Math.min(height, bottom);
         }
 
-        void draw(int stripe, int[] pixels, float[] depth) {
-            for (int y = Math.max(top, stripe); y < Math.min(bottom, stripe + STRIPE); y++) {
+        boolean draw(int stripe, int minX, int minY, int maxX, int maxY,
+                     int[] pixels, float[] depth, TransparentSamples samples) {
+            int xStart = Math.max(left, minX), xEnd = Math.min(right, maxX);
+            int yStart = Math.max(top, minY), yEnd = Math.min(bottom, maxY);
+            if (xStart >= xEnd || yStart >= yEnd) return true;
+            for (int y = yStart; y < yEnd; y++) {
                 double dy = (height * 0.5 - y - 0.5) / focal;
-                for (int x = left; x < right; x++) {
+                for (int x = xStart; x < xEnd; x++) {
                     double dx = (x + 0.5 - width * 0.5) / focal;
                     double t = plane / (normal.x * dx + normal.y * dy - normal.z);
                     int k = (y - stripe) * width + x;
@@ -215,11 +385,22 @@ public final class CameraFrame {
                     double a = du + t * (u.x * dx + u.y * dy - u.z);
                     double b = dv + t * (v.x * dx + v.y * dy - v.z);
                     if (!(a >= 0 && a < 1 && b >= 0 && b < 1)) continue;
-                    depth[k] = (float) t;
-                    int color = cube.row < 0 ? cube.tint : Atlas.BODIES.sample(index, cube.row, a, b);
-                    pixels[k] = shade(color, light, cube.star, t, dx, dy);
+                    int colour;
+                    if (cube.row < 0 && band != Band.DEPTH) {
+                        colour = solidColour;
+                    } else {
+                        int rgb = cube.row < 0 ? cube.tint : Atlas.BODIES.sample(index, cube.row, a, b);
+                        colour = shade(rgb, light, cube.star, t, dx, dy);
+                    }
+                    if (samples != null) {
+                        if (!samples.add(k, (float) t, colour, cube.opacity)) return false;
+                    } else {
+                        depth[k] = (float) t;
+                        pixels[k] = colour;
+                    }
                 }
             }
+            return true;
         }
     }
 

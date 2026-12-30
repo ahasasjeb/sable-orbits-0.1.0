@@ -50,7 +50,7 @@ hello
 rom/programs/orbits/survey moon optical 640 360 45 moon.png
 ```
 
-想试 6K 时，在星载电脑运行 `rom/programs/orbits/survey earth optical 6144 3456 62`。这次曝光需要约 2139 焦耳，处理时间会更长。默认只看预览，完整 PNG 仍可通过 `orbit.readPhoto` 分块读取，下一张照片会替换它。要直接存盘，先检查磁盘空间，再像上一条命令一样在末尾加文件名。
+想试 6K 时，在星载电脑运行 `rom/programs/orbits/survey earth optical 6144 3456 62`。这次曝光需要约 2139 焦耳，处理时间会更长。默认只看预览，完整 PNG 仍可通过 `orbit.readPhoto` 分块读取，多张照片按曝光编号读取，重要原图请在缓存淘汰前存盘。要直接存盘，先检查磁盘空间，再像上一条命令一样在末尾加文件名。
 
 要在普通存档练习，也可以直接运行 `rom/programs/orbits/hello`、`rom/programs/orbits/pulse`、`rom/programs/orbits/jump`、`rom/programs/orbits/first`、`rom/programs/orbits/battery` 或 `rom/programs/orbits/aim`。ROM 只读，需要修改时先复制，例如 `copy rom/programs/orbits/first.lua mine.lua`，然后运行 `edit mine`。
 

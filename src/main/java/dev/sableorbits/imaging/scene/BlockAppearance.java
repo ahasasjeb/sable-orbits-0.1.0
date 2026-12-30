@@ -1,0 +1,60 @@
+package dev.sableorbits.imaging.scene;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.neoforged.neoforge.common.Tags;
+
+import java.util.List;
+
+/** Server-visible outline geometry and optical material; no client block-model/skin/particle claims. */
+record BlockAppearance(List<AABB> boxes, Material material, boolean full) {
+    record Material(int color, float opacity, boolean luminous) {}
+    static final AABB UNIT = new AABB(0, 0, 0, 1, 1, 1);
+    static final BlockAppearance NONE = new BlockAppearance(List.of(), new Material(0, 0, false), false);
+    static boolean potentiallyVisible(BlockState state) {
+        return !state.isAir() && (state.getRenderShape() != RenderShape.INVISIBLE || !state.getFluidState().isEmpty());
+    }
+    // Block entities / dynamic shapes may depend on mutable state. Sample them during exposure,
+    // with read access limited to chunks that already exist (never construct a block entity).
+    static boolean needsShutterSample(BlockState s) {
+        return s.getRenderShape() != RenderShape.INVISIBLE && (s.hasBlockEntity() || s.getBlock().hasDynamicShape());
+    }
+    static BlockAppearance sample(BlockState state, BlockGetter blocks, BlockPos pos) {
+        if (state.getRenderShape() == RenderShape.INVISIBLE || state.isAir()) return NONE;
+        var shape = state.getShape(blocks, pos);
+        if (shape.isEmpty()) {
+            // A visible model with no selectable geometry (e.g. a decorative plant).
+            shape = state.getVisualShape(blocks, pos, CollisionContext.empty());
+            // Non-solid decorative models with no server outline still have a representation.
+            // Keep their cell permeable; do not turn a plant into an opaque full-block wall.
+            if (shape.isEmpty()) shape = Shapes.or(Shapes.box(.48, 0, .10, .52, .85, .90),
+                    Shapes.box(.10, 0, .48, .90, .85, .52));
+        }
+        var map = state.getMapColor(blocks, pos);
+        int rgb = map == MapColor.NONE ? 0xa9a9a9 : map.col;
+        float alpha = 1;
+        if (state.is(Tags.Blocks.GLASS_BLOCKS) || state.is(Tags.Blocks.GLASS_PANES)) {
+            if (state.is(Tags.Blocks.GLASS_BLOCKS_COLORLESS) || state.is(Tags.Blocks.GLASS_PANES_COLORLESS)) {
+                alpha = 0.17f;
+                rgb = 0xb9d4d9;
+            } else if (state.is(Blocks.TINTED_GLASS)) {
+                alpha = 0.64f;
+                rgb = 0x483b55;
+            } else alpha = 0.37f;
+        } else if (state.is(Blocks.ICE) || state.is(Blocks.FROSTED_ICE)) alpha = 0.62f;
+        else if (state.is(BlockTags.LEAVES)) alpha = 0.83f;
+        if (state.is(BlockTags.LEAVES) && map == MapColor.NONE) rgb = 0x6e933a;
+        var mat = new Material(rgb, alpha, state.getLightEmission() >= 12);
+        if (shape == Shapes.block()) return new BlockAppearance(List.of(UNIT), mat, true);
+        var boxes = List.copyOf(shape.toAabbs());
+        return new BlockAppearance(boxes, mat, boxes.size() == 1 && boxes.getFirst().equals(UNIT));
+    }
+}

@@ -85,7 +85,7 @@ rom/programs/orbits/ground change-me download 1 earth.png
 - 内建链路无需外设。在地面电脑接上 CC 无线调制解调器并运行 `set orbits.modem true` 可切换至无线模式。卫星自带跨维度收发器，普通无线调制解调器也能与它通信。自定义频道时地面运行 `set orbits.channel 4815`。
 - 示例协议用明文广播。频道、口令和回复编号不能防窃听、伪造或重放。只在可信环境使用，避免包含敏感数据。飞行动作默认未获上述示例授权。按需在星上扩展白名单、限定目标和参数，或自行编写完整协议。永远不要执行来自无线电的代码。
 - 接收程序另有 `inspect <名称>`、`orbit <名称> <半长轴> [相位 倾角 升交点 偏心率]`、`meet <目标> [速度]`、`impact <目标> [速度]`、`resume`。允许前先评估风险。撞击可能损伤玩家建筑。星上电脑可直接编写任务，不必使用无线电。
-- PNG 大小取决于画面，6K 可能超过 CC 默认存储空间。先查 `bytes`，准备足够容量或用自己的程序逐块处理。下载时请勿拍摄新图。
+- PNG 大小取决于画面，6K 可能超过 CC 默认存储空间。先查 `bytes`，准备足够容量或用自己的程序逐块处理。要保留多张原图，请在缓存淘汰前存盘。
 
 ## Lua 接口
 
@@ -116,13 +116,17 @@ rom/programs/orbits/ground change-me download 1 earth.png
 | `orbit.attitude("level")`、`"damp"`、`"free"` | 自动调平并消旋、仅消旋、放开姿态控制 |
 | `orbit.attitude("rate", x,y,z)` | 跟随机身坐标系角速度，模长最大 1 弧度/秒 |
 | `orbit.attitude("track", name)`、`orbit.attitude("point", x,y,z)` | 持续跟踪目标或让机头朝向世界方向向量。镜头沿机身局部 −Z 轴 |
-| `orbit.capture(band="optical", w=640, h=360, fov=60)` | 异步拍摄，返回编号。宽 1 至 6144，高 1 至 3456，水平视场 1 至 150 度 |
-| `orbit.photo(id)` | 返回 tick、band、width、height、fov、progress、bytes、chunks 与 preview。预览为最多 48×18 的 term.blit 背景色行 |
-| `orbit.readPhoto(id, i)` | 从 1 到 chunks 顺序读取 PNG 二进制串，每块至多 12288 字节。仅保留最近一张，重启丢失 |
+| `orbit.capture(band="optical", w=640, h=360, fov=60)` | 快门在调用的游戏刻曝光并返回编号，后台排队出片。宽 1 至 6144、高 1 至 3456、水平视场 1 至 150 度均由玩家选择 |
+| `orbit.photo(id)` | tick 是曝光刻；stage 为 queued（等待）、rendering（处理中）或 ready（可读取）；queuePosition 从 1 起，不在等待中为 0。另有 band、width、height、fov、progress、bytes、chunks 与 preview。预览为最多 48×18 的 term.blit 背景色行 |
+| `orbit.readPhoto(id, i)` | 从 1 到 chunks 顺序读取 PNG 二进制串，每块至多 12288 字节。按返回的曝光编号取图，缓存有界，重启丢失 |
 
 `telemetry().hazard` 空表表示未发现风险，否则含 id、seconds、clearance 和 escape。太阳方向向量 sun 指向太阳中心。solarFlux 是以 1 AU 为单位的相对辐照度，按距离平方反比和两块面板的实际可见比例计算。altitude 是相对母星包围球的高度。jets 的低六位依次是下、上、北、南、西、东。tick 为当前时刻，sampleTick 为最近一次导航采样。
 
-相机在服务端按曝光时的天体姿态、贴图、方块碎片和太阳光照计算，后台分条渲染。光学 `optical`、模拟热红外 `infrared`、模拟紫外反射 `ultraviolet` 和对数距离 `depth` 均输出 RGB PNG。红外与紫外使用光照和表面颜色估算。休眠岩石和玩家刚体采用简化外形，画面不包含生物、粒子、玩家皮肤和客户端光影。每颗卫星只有一个拍摄槽，繁忙时拒绝新任务，最短间隔 20 刻。
+星载电脑执行 `orbit.capture` 的游戏刻就是曝光时刻：先固定镜头姿态、视场内的服务端场景和太阳光照，再交全服共用的单线程按接单顺序渲染。前一张正在渲染时不用重试；等待期间卫星或目标移动，不会改变已经曝光的构图。每颗卫星的快门最短间隔为 20 刻；冷却结束不必等上一张出片。地面无线指令以**星上收到并执行**为准，不是地面按键时刻。
+
+光学 `optical`、模拟热红外 `infrared`、模拟紫外反射 `ultraviolet` 和对数距离 `depth` 均输出所选分辨率的 RGB PNG。红外与紫外根据光照和表面颜色估算；服务端没有客户端材质包、玩家皮肤或光影效果。
+
+为保护服务器，最多同时保留 64 个待处理或正在处理的曝光，冻结快照预算单张 32 MiB、全服 128 MiB。超限会明确报错，不扣电、不降分辨率，也不会改到另一个时刻再拍。每颗卫星保留最近 4 个已处理的编号，全服成片缓存最多 128 个编号、160 MiB PNG，先淘汰最早完成的；淘汰后不能再下载，但最新的可打印预览单独随存档保存。重要原图请及时存盘。
 
 ### 电量预算
 
