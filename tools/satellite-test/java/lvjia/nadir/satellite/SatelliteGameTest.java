@@ -4,6 +4,7 @@ import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.fleet.FleetTest;
 import lvjia.nadir.gravity.GravityFieldTest;
+import lvjia.nadir.gravity.VacuumFlightTest;
 import lvjia.nadir.imaging.PhotoPrintTest;
 import lvjia.nadir.imaging.device.CameraDeviceTest;
 import lvjia.nadir.lab.ShowcaseTest;
@@ -119,6 +120,7 @@ public class SatelliteGameTest {
             level.removeBlock(at.above(2), false);
             level.removeBlock(at.above(), false);
             System.out.println("SATELLITE_IDLE_MACHINERY_OK");
+            VacuumFlightTest.onSatellite(h, level, craft);
             CameraDeviceTest.run(h);
         });
     }

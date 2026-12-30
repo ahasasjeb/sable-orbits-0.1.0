@@ -93,6 +93,7 @@ public final class GravityFieldTest {
             body.logicalPose().position().add(8, 2, 6);
             body.logicalPose().orientation().rotateY(0.7);
             h.assertTrue(generator.scan(level, scan).cardinality() == 8, "Movement changed local room scan");
+            VacuumFlightTest.run(h, container, body, generator);
             System.out.println("GRAVITY_PLOT_CHUNKS unknown + load + cross-chunk + door + pose passed");
         } finally {
             container.removeSubLevel(body, SubLevelRemovalReason.REMOVED);
