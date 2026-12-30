@@ -1,5 +1,6 @@
 package dev.sableorbits.imaging;
 
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.sableorbits.SableOrbits;
@@ -14,8 +15,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
-
-import java.util.LinkedHashMap;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 
 @EventBusSubscriber(modid = SableOrbits.ID, value = Dist.CLIENT)
 public final class PhotoRenderer implements BlockEntityRenderer<PhotoPrint.Print> {
@@ -24,26 +24,36 @@ public final class PhotoRenderer implements BlockEntityRenderer<PhotoPrint.Print
         event.registerBlockEntityRenderer(PhotoPrint.ENTITY.get(), context -> new PhotoRenderer());
     }
 
-    // RenderType memoizes texture names. Recycle the same 64 slots as well as the
-    // backing textures, even when a gallery is repeatedly unloaded and revisited.
-    private static final int CAPACITY = 64;
-    private static final LinkedHashMap<PhotoPrint.Pixels, ResourceLocation> textures =
-            new LinkedHashMap<>(CAPACITY, 0.75f, true);
+    // RenderType memoizes texture names. Reuse a bounded set of names and
+    // lazily allocate at most 128 cached RGBA textures (~7 MiB on the GPU).
+    private static final int CAPACITY = 128;
+    private static final ResourceLocation[] IDS = new ResourceLocation[CAPACITY];
+    private static final ResourceLocation STREAM = ResourceLocation.fromNamespaceAndPath(SableOrbits.ID, "dynamic/photo/stream");
+    private static final PhotoTextureSlots<PhotoPrint.Pixels> textures =
+            new PhotoTextureSlots<>(CAPACITY, (slot, photo) -> upload(id(slot), photo));
+    private static boolean streamed;
+
+    private static ResourceLocation id(int slot) {
+        if (IDS[slot] == null) IDS[slot] = ResourceLocation.fromNamespaceAndPath(SableOrbits.ID, "dynamic/photo/" + slot);
+        return IDS[slot];
+    }
+
+    @SubscribeEvent
+    public static void beginFrame(RenderFrameEvent.Pre event) {
+        textures.beginFrame();
+    }
 
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         var manager = Minecraft.getInstance().getTextureManager();
-        textures.values().forEach(manager::release);
+        for (int slot = 0; slot < textures.size(); slot++) manager.release(id(slot));
+        if (streamed) manager.release(STREAM);
         textures.clear();
+        streamed = false;
     }
 
-    private static ResourceLocation texture(PhotoPrint.Pixels photo) {
-        var existing = textures.get(photo);
-        if (existing != null) return existing;
+    private static void upload(ResourceLocation id, PhotoPrint.Pixels photo) {
         var manager = Minecraft.getInstance().getTextureManager();
-        var id = textures.size() < CAPACITY
-                ? ResourceLocation.fromNamespaceAndPath(SableOrbits.ID, "dynamic/photo/" + textures.size())
-                : textures.pollFirstEntry().getValue();
         DynamicTexture image;
         if (manager.getTexture(id, null) instanceof DynamicTexture cached && cached.getPixels() != null) {
             image = cached;
@@ -60,16 +70,42 @@ public final class PhotoRenderer implements BlockEntityRenderer<PhotoPrint.Print
             }
         }
         image.upload();
-        textures.put(photo, id);
-        return id;
     }
 
     @Override
     public void render(PhotoPrint.Print print, float partial, PoseStack stack, MultiBufferSource buffers,
                        int light, int overlay) {
         if (print.pixels == null) return;
+        int slot = textures.acquire(print.pixels);
+        if (slot != PhotoTextureSlots.STREAM) {
+            draw(print, stack, buffers, light, overlay, id(slot));
+            return;
+        }
+
+        // If every slot is in use, stream only the excess pictures through a
+        // separate texture. Its cutout quad writes depth and can be flushed
+        // immediately, before the next upload.
+        streamed = true;
+        upload(STREAM, print.pixels);
+        if (buffers instanceof MultiBufferSource.BufferSource source) {
+            draw(print, stack, source, light, overlay, STREAM);
+            source.endBatch(RenderType.entityCutoutNoCull(STREAM));
+            return;
+        }
+
+        // Wrappers do not expose a flush operation. Use an independent batch
+        // so the scratch texture can never be referenced by queued vertices.
+        try (var scratch = new ByteBufferBuilder(256)) {
+            var immediate = MultiBufferSource.immediate(scratch);
+            draw(print, stack, immediate, light, overlay, STREAM);
+            immediate.endBatch();
+        }
+    }
+
+    private static void draw(PhotoPrint.Print print, PoseStack stack, MultiBufferSource buffers,
+                             int light, int overlay, ResourceLocation id) {
         var face = print.getBlockState().getValue(PhotoPrint.FACING);
-        var vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(texture(print.pixels)));
+        var vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(id));
         stack.pushPose();
         stack.translate(0.5, 0.5, 0.5);
         stack.mulPose(Axis.YP.rotationDegrees(-face.toYRot()));

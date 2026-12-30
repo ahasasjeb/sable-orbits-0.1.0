@@ -1,6 +1,7 @@
 package dev.sableorbits.gravity;
 
 import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -8,10 +9,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.Vec3;
 
@@ -70,17 +73,42 @@ public final class GravityGenerator extends BlockEntity {
         bounds.update(fields, this, center, radius + (open() ? 0 : 1));
     }
 
-    private BitSet scan(Level level, GravityVolume scanner) {
+    BitSet scan(Level level, GravityVolume scanner) {
         var pos = new BlockPos.MutableBlockPos();
+        var chunks = roomChunks(level);
         return scanner.scan(radius, (x, y, z) -> {
             pos.setWithOffset(worldPosition, x, y, z);
-            // An unknown neighbour is not proof of a hull. Never load chunks to check.
-            if (level.isOutsideBuildHeight(pos) || !level.hasChunkAt(pos)) return true;
-            BlockState state = level.getBlockState(pos);
+            // An unknown neighbour is not proof of a hull. Never load plot chunks to check.
+            if (level.isOutsideBuildHeight(pos)) return true;
+            BlockState state;
+            if (chunks == null) {
+                if (!level.hasChunkAt(pos)) return true;
+                state = level.getBlockState(pos);
+            } else {
+                var chunk = chunks.get(pos.getX(), pos.getZ());
+                if (chunk == null) return true;
+                state = chunk.getBlockState(pos);
+            }
             if (state.isAir()) return true;
             if (state.hasProperty(BlockStateProperties.OPEN)) return state.getValue(BlockStateProperties.OPEN);
+            // The real level is still required for contextual/dynamic collision shapes.
             return !state.isCollisionShapeFullBlock(level, pos);
         });
+    }
+
+    private RoomChunks<LevelChunk> roomChunks(Level level) {
+        if (!(level instanceof ServerLevel server)) return null;
+        var container = SubLevelContainer.getContainer(server);
+        if (container == null) return null;
+        // Include the outside neighbour tested at the edge of the flood. Plot coordinates
+        // stay fixed while the sublevel translates or rotates in physical space.
+        int reach = radius + 1;
+        int x = worldPosition.getX(), z = worldPosition.getZ();
+        if (!container.inBounds((x - reach) >> 4, (z - reach) >> 4)
+                || !container.inBounds((x + reach) >> 4, (z + reach) >> 4)) return null;
+        // Sable's hasChunk and getChunk both resolve plot storage through this same lookup.
+        // Reuse the loaded columns only during this synchronous scan, including missing ones.
+        return new RoomChunks<>(x, z, reach, (cx, cz) -> container.getChunk(new ChunkPos(cx, cz)));
     }
 
     int cells() { return room.cardinality(); }

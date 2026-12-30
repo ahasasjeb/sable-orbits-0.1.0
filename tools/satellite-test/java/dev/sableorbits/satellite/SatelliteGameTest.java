@@ -94,6 +94,8 @@ public class SatelliteGameTest {
             h.assertTrue(Math.abs(radius - 36) < 0.2, "Orbit not restored");
             player.gameMode.destroyBlock(at.above());
             h.assertTrue(level.isEmptyBlock(at.above()), "Satellite protection covered player build");
+            // Keep this temporary plot out of the shared simulation until all other assertions finish.
+            GravityFieldTest.runPlot(h, container);
             h.succeed();
         });
     }
