@@ -43,3 +43,4 @@ repo/
 .jdk/
 .runtime/
 dist/
+logs
