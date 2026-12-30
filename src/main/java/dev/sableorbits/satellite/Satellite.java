@@ -40,6 +40,7 @@ public final class Satellite extends SavedData {
     public SolarTracking.Panels panels() { return panels; }
 
     public void launch(UUID id, UUID earth) {
+        if (craft != null && !craft.equals(id)) discardCamera();
         craft = id;
         configure(earth, StationKeeping.DEFAULT_RADIUS, 0);
     }
@@ -151,6 +152,17 @@ public final class Satellite extends SavedData {
         else owner.setDirty();
     }
 
+    /** A permanently removed craft must not recover its old print from disk after restart. */
+    public void discardCamera() {
+        camera.discard();
+        dirty();
+    }
+
+    /** Ensure the latest completed print participates in the final save. */
+    public void flushCameraPrint() {
+        if (camera.printable() != null) dirty();
+    }
+
     public final SatelliteCamera camera = new SatelliteCamera();
     SolarTracking.Panels panels = SolarTracking.REST;
     final Proximity proximity = new Proximity();
@@ -179,6 +191,7 @@ public final class Satellite extends SavedData {
     }
 
     public void update(SolarSystem system, ServerSubLevelContainer container) {
+        if (camera.newPrint()) dirty();
         var self = system.readings().get(craft);
         if (self == null) return;
         sampleTick = container.getLevel().getGameTime();

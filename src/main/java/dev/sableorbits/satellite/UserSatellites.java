@@ -18,8 +18,9 @@ public final class UserSatellites extends SavedData {
     public final Map<UUID, Satellite> craft = Collections.unmodifiableMap(registry);
 
     boolean remove(UUID id) {
-        if (registry.remove(id) == null) return false;
-        setDirty();
+        var removed = registry.remove(id);
+        if (removed == null) return false;
+        removed.discardCamera();
         return true;
     }
 

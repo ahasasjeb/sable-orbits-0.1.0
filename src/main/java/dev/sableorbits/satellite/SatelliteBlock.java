@@ -33,6 +33,15 @@ public final class SatelliteBlock extends Block {
         this.panel = panel;
     }
 
+    /** The preset and player-built kits share these two optical models, not their block IDs. */
+    public static boolean isCore(BlockState state) {
+        return state.is(SableOrbits.SATELLITE.get()) || state.is(Workshop.CORE.get());
+    }
+
+    public static boolean isWing(BlockState state) {
+        return state.is(SableOrbits.PANEL.get()) || state.is(Workshop.WING.get());
+    }
+
     @Override
     public boolean onDestroyedByPlayer(BlockState state, Level level, BlockPos pos, Player player,
                                        boolean willHarvest, FluidState fluid) {

@@ -4,8 +4,10 @@ import dev.ryanhcode.sable.api.SubLevelHelper;
 import dev.ryanhcode.sable.api.physics.PhysicsPipeline;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.api.sublevel.SubLevelObserver;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import dev.sableorbits.SableOrbits;
 import dev.sableorbits.network.SystemSnapshot;
@@ -76,6 +78,16 @@ public final class SolarSystem {
         belt = BeltData.get(container.getLevel());
         flight = Satellite.get(container.getLevel());
         users = UserSatellites.get(container.getLevel());
+        // The physical body may also disappear via Sable's own removal path, without breaking the kit.
+        // A normal UNLOADED plot does not invalidate a photograph taken before it unloaded.
+        container.addObserver(new SubLevelObserver() {
+            @Override public void onSubLevelRemoved(SubLevel body, SubLevelRemovalReason reason) {
+                if (reason == SubLevelRemovalReason.REMOVED) {
+                    var satellite = computer(body.getUniqueId());
+                    if (satellite != null) satellite.discardCamera();
+                }
+            }
+        });
         container.getAllTickets().forEach((uuid, info) -> {
             for (var ticket : info.tickets()) {
                 if (!ticket.type().equals(ORBIT)) continue;
