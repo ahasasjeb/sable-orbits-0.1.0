@@ -85,7 +85,7 @@ public final class FleetComputer implements ILuaAPI {
         }
 
         BarrelBlockEntity bunker() {
-            var pos = body.getPlot().getCenterBlock().offset(FleetHull.BUNKER);
+            var pos = FleetHull.bunker(body.getPlot().getCenterBlock(), route.size());
             return body.getLevel().getBlockEntity(pos) instanceof BarrelBlockEntity barrel ? barrel : null;
         }
     }
@@ -135,7 +135,9 @@ public final class FleetComputer implements ILuaAPI {
         var escape = NO_ESCAPE;
         if (args.optBoolean(0, route.avoids())) {
             if (sweep == null) sweep = new Proximity();
-            sweep.reset(center, motion, a.route.size().halfLength + 3);
+            var radius = HullEnvelope.radius(a.body.getPlot().getBoundingBox(),
+                    a.body.getMassTracker().getCenterOfMass(), a.route.size().halfLength + 3);
+            sweep.reset(center, motion, radius);
             for (var other : container.getAllSubLevels()) {
                 if (other == a.body || other.isRemoved() || (other == primary && mode.equals("impact"))) continue;
                 // Check the hull, not just its centre. A large build can extend inside the scan.

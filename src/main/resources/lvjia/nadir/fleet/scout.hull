@@ -1,0 +1,71 @@
+; SCOUT | north (bow) is the first row; east is right.
+; @ deckY firstX firstZ; dots are empty. See FleetHull for the material / equipment key.
+
+@ -3 1 2
+D
+
+@ -2 -2 -2
+k...
+kk..
+....
+....
+...J
+
+@ -1 -6 -4
+.....kkk.....
+....kpppk....
+tt.kfppppk.tt
+tt.kfwGppk.tt
+edkkppMppkkde
+.ekkpppppkke.
+...kpppppk...
+....kpppk....
+.....kkk.....
+
+@ 0 -5 -6
+....N......
+....J......
+....aaa....
+...a...a...
+..a1..c.a..
+..a2...ma..
+..r..C..r..
+WJr..P..rJE
+..a.K...a..
+...a...a...
+....kHk....
+....J......
+....S......
+
+@ 1 -3 -4
+..bb*..
+.qbbbq.
+b....bb
+b.....b
+i.....i
+i.....i
+ai...ia
+.i...i.
+..ihi..
+
+@ 2 -3 -3
+..bbb..
+qgb.baq
+qgbbbaq
+qgqqqaq
+agqkkaa
+.qqkqa.
+.aqkka.
+..aqa..
+
+@ 3 -1 -3
+bbb.
+bbb.
+*bb.
+....
+..d.
+.eJe
+..e.
+
+@ 4 1 2
+U
