@@ -14,6 +14,14 @@ import javax.imageio.ImageIO;
 /** Software camera, independent of client render distance, the GPU and live level state. */
 public final class CameraFrame {
     public enum Band { OPTICAL, INFRARED, ULTRAVIOLET, DEPTH }
+    /** Environment sampled with the pose, never obtained by the worker from a live world.
+     * Ordinary dimensions use biome colour and daylight; the custom space atlas is unchanged.
+     */
+    public record Background(boolean space, int zenith, int horizon, int nadir, double ambient,
+                             double diffuse, boolean daylightDiscs) {
+        public static final Background SPACE = new Background(true, 0, 0, 0, .25, .75, false);
+    }
+
     // Face order: front (+Z), right (+X), back (-Z), left (-X), top (+Y), bottom (-Y).
     public static final int ALL_FACES = 0x3f;
 
@@ -73,11 +81,17 @@ public final class CameraFrame {
     final int width, height;
     final double fov;
     private final double focal, slopeX, slopeY, planeX, planeY;
-    private final Vector3d eye, sun;
+    private final Vector3d eye, sun, skySun;
+    private final Background background;
     private final Quaterniond view;
     volatile int progress;
 
     CameraFrame(Band band, int width, int height, double fov, Vector3d eye, Quaterniond orientation, Vector3d sun) {
+        this(band, width, height, fov, eye, orientation, sun, Background.SPACE);
+    }
+
+    CameraFrame(Band band, int width, int height, double fov, Vector3d eye, Quaterniond orientation, Vector3d sun,
+                Background background) {
         if (width < 1 || height < 1 || width > 6144 || height > 3456 || !(fov >= 1 && fov <= 150))
             throw new IllegalArgumentException("Expected 1..6144 x 1..3456 and horizontal FOV 1..150 degrees");
         this.band = band;
@@ -86,6 +100,9 @@ public final class CameraFrame {
         this.fov = fov;
         this.eye = new Vector3d(eye);
         this.sun = new Vector3d(sun);
+        this.background = background;
+        skySun = new Vector3d(sun).sub(eye);
+        if (skySun.lengthSquared() > 0) skySun.normalize();
         view = new Quaterniond(orientation).normalize().conjugate();
         focal = width * 0.5 / Math.tan(Math.toRadians(fov / 2));
         slopeX = width * 0.5 / focal;
@@ -272,9 +289,30 @@ public final class CameraFrame {
             int k = (y - stripe) * width;
             for (int x = 0; x < width; x++, k++) {
                 if (depth[k] == Float.POSITIVE_INFINITY)
-                    pixels[k] = skyColor(ray.x + right.x * x, ray.y + right.y * x, ray.z + right.z * x);
+                    pixels[k] = background.space ? skyColor(ray.x + right.x * x, ray.y + right.y * x, ray.z + right.z * x)
+                            : atmosphere(ray.x + right.x * x, ray.y + right.y * x, ray.z + right.z * x);
             }
         }
+    }
+
+    private int atmosphere(double x, double y, double z) {
+        double length = Math.sqrt(x*x+y*y+z*z);
+        double elevation = y/length;
+        if (background.daylightDiscs && elevation > 0) {
+            // The parent world's time-of-day Sun/Moon are local atmosphere features,
+            // not the custom solar atlas. Use simple untextured angular discs.
+            double alignment = (skySun.x*x+skySun.y*y+skySun.z*z)/length;
+            if (alignment > .995) return 0xfff5d8;
+            if (alignment < -.998) return 0xb6c0d4;
+        }
+        int from = background.horizon, to = elevation >= 0 ? background.zenith : background.nadir;
+        double t = Math.min(1, Math.abs(elevation)*2);
+        int color = 0;
+        for (int shift=0;shift<=16;shift+=8) {
+            int a=from>>shift&255, b=to>>shift&255;
+            color |= Math.clamp((int)Math.round(a+(b-a)*t),0,255)<<shift;
+        }
+        return color;
     }
 
     private static int skyColor(double x, double y, double z) {
@@ -358,7 +396,10 @@ public final class CameraFrame {
             v.div(v.lengthSquared());
             du = -u.dot(start);
             dv = -v.dot(start);
-            var direction = view.transform(sun.sub(cube.center, new Vector3d()));
+            // Space stars are real nearby sources. In an ordinary dimension the
+            // day/night light is directional, even for a distant loaded structure.
+            var direction = background.space ? view.transform(sun.sub(cube.center, new Vector3d()))
+                    : view.transform(skySun, new Vector3d());
             light = cube.star ? 1 : direction.lengthSquared() > 0 ? Math.max(0, normal.dot(direction.normalize())) : 0;
             solidColour = cube.row < 0 && band != Band.DEPTH ? shade(cube.tint, light, cube.star, 0, 0, 0) : 0;
             if (!doubleSided && plane >= 0) return;
@@ -424,7 +465,7 @@ public final class CameraFrame {
 
     private int shade(int rgb, double light, boolean star, double t, double x, double y) {
         int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255;
-        double intensity = 0.25 + 0.75 * light;
+        double intensity = star ? 1 : background.ambient + background.diffuse * light;
         return switch (band) {
             case OPTICAL -> (int) (r * intensity) << 16 | (int) (g * intensity) << 8 | (int) (b * intensity);
             case INFRARED -> {

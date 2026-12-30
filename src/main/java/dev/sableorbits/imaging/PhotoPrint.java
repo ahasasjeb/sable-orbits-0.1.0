@@ -61,7 +61,7 @@ public final class PhotoPrint extends Block implements EntityBlock {
                 .pushReaction(PushReaction.DESTROY));
     }
 
-    static ItemStack item(CompoundTag data) {
+    public static ItemStack item(CompoundTag data) {
         var stack = new ItemStack(BLOCK.get());
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(data));
         var band = Component.translatable("photo.band." + data.getString("band"));
@@ -155,7 +155,7 @@ public final class PhotoPrint extends Block implements EntityBlock {
         }
 
         private void read(CompoundTag tag) {
-            data = SatelliteCamera.validPrint(tag) ? tag : null;
+            data = Camera.validPrint(tag) ? tag : null;
             pixels = data == null ? null : new Pixels(data.getByteArray("pixels"));
         }
 

@@ -5,6 +5,7 @@ import dev.sableorbits.SableOrbits;
 import dev.sableorbits.fleet.FleetTest;
 import dev.sableorbits.gravity.GravityFieldTest;
 import dev.sableorbits.imaging.PhotoPrintTest;
+import dev.sableorbits.imaging.device.CameraDeviceTest;
 import dev.sableorbits.lab.ShowcaseTest;
 import dev.sableorbits.network.SystemSnapshot;
 import dev.sableorbits.universe.Celestial;
@@ -32,7 +33,7 @@ import static dev.sableorbits.satellite.SatelliteMenu.Action.*;
 @GameTestHolder("minecraft")
 @PrefixGameTestTemplate(false)
 public class SatelliteGameTest {
-    @GameTest(template = "end_city/base_floor", timeoutTicks = 450)
+    @GameTest(template = "end_city/base_floor", timeoutTicks = 600)
     public static void satellite(GameTestHelper h) {
         var level = h.getLevel().getServer().getLevel(ResourceKey.create(Registries.DIMENSION, SableOrbits.SPACE));
         h.assertTrue(level != null, "Space dimension missing");
@@ -118,7 +119,7 @@ public class SatelliteGameTest {
             level.removeBlock(at.above(2), false);
             level.removeBlock(at.above(), false);
             System.out.println("SATELLITE_IDLE_MACHINERY_OK");
-            h.succeed();
+            CameraDeviceTest.run(h);
         });
     }
 }

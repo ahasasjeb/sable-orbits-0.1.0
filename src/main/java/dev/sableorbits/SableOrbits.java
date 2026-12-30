@@ -14,6 +14,8 @@ import dev.sableorbits.fleet.FleetDrive;
 import dev.sableorbits.gravity.GravityDevices;
 import dev.sableorbits.gravity.GravityFields;
 import dev.sableorbits.imaging.PhotoPrinter;
+import dev.sableorbits.imaging.device.CameraDevices;
+import dev.sableorbits.imaging.device.CameraPeripheral;
 import dev.sableorbits.network.OrbitNetwork;
 import dev.sableorbits.satellite.OrbitComputers;
 import dev.sableorbits.satellite.SatelliteBlock;
@@ -82,8 +84,10 @@ public final class SableOrbits {
         EquipmentTab.register(modBus);
         FleetDrive.register(modBus);
         PhotoPrinter.register(modBus);
+        CameraDevices.register(modBus);
         Workshop.register(modBus);
         if (COMPUTERS) {
+            modBus.addListener(CameraPeripheral::register);
             OrbitComputers.register();
             Fleet.register();
         }

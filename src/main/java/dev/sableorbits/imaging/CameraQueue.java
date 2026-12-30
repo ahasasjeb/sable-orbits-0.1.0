@@ -132,6 +132,11 @@ final class CameraQueue implements AutoCloseable {
         while (results.size() > maxResults || pngBytes > maxPng) pngBytes -= results.pollFirstEntry().getValue().pngBytes();
     }
 
+    synchronized boolean pending(Album album, int id) {
+        var job = pending.get(new Key(album, id));
+        return job != null && !job.cancelled;
+    }
+
     private Job find(Album album, int id) {
         var key = new Key(album, id);
         var job = results.get(key);

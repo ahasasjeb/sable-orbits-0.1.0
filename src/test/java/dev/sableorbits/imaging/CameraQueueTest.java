@@ -45,6 +45,10 @@ class CameraQueueTest {
             queue.submit(b, 1, 124, frame(), 10, () -> { order.add(2); return photo(2); });
             queue.submit(a, 2, 144, frame(), 10, () -> { order.add(3); return photo(3); });
             assertEquals("rendering", queue.status(a, 1).get("stage"));
+            assertTrue(queue.pending(a, 1));
+            assertTrue(queue.pending(b, 1));
+            assertTrue(queue.pending(a, 2));
+            assertFalse(queue.pending(b, 2));
             var waiting = queue.status(b, 1);
             assertEquals("queued", waiting.get("stage"));
             assertEquals(0, waiting.get("progress"));
@@ -54,6 +58,9 @@ class CameraQueueTest {
             go.countDown();
             ready(queue, a, 2);
             assertEquals(List.of(1, 2, 3), order);
+            assertFalse(queue.pending(a, 1));
+            assertFalse(queue.pending(b, 1));
+            assertFalse(queue.pending(a, 2));
             assertEquals(124L, queue.status(a, 1).get("tick"));
             assertEquals(124L, queue.status(b, 1).get("tick"));
             var end = queue.status(a, 2);
@@ -92,6 +99,7 @@ class CameraQueueTest {
             assertEquals(8, q.captureBudget());
             q.discard(active);
             await(interrupted);
+            assertFalse(q.pending(active, 1));
             assertEquals(8, q.captureBudget(), "cancelled running task still owns the captured scene");
             q.submit(queued, 2, 12, frame(), 8, () -> photo(1));
             assertThrows(IllegalArgumentException.class, q::captureBudget);
