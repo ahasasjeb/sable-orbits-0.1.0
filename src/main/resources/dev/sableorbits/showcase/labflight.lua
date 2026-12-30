@@ -1,4 +1,4 @@
--- Demonstration receiver for the bundled single-player Flight Lab ONLY.
+-- Demonstration receiver for the single-player Flight Lab ONLY.
 -- It accepts five fixed tasks plus snapshots, never Lua or arbitrary parameters.
 -- Do not copy this public radio protocol to a shared server.
 if not orbit.isOnboard() then error("请将电脑装到卫星上") end

@@ -76,7 +76,6 @@ public final class Showcase extends SavedData {
         if (server.getTickCount() != 3) return;
         var ground = server.overworld();
         var marker = ground.getDataStorage().get(FACTORY, FILE);
-        // The original downloadable world already contains the same one-use marker.
         if (marker == null || marker.ready) return;
         var space = server.getLevel(ResourceKey.create(Registries.DIMENSION, SableOrbits.SPACE));
         if (space == null || !SableOrbits.COMPUTERS) {
