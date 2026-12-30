@@ -75,7 +75,7 @@ final class WorkshopTest {
                 System.out.println("WORKSHOP_TEST computer=" + computer.getLabel() + " charge=" + flight.power.charge
                         + " panels=" + flight.power.panels + " used=" + flight.power.consumed);
                 h.assertTrue("pass".equals(computer.getLabel()) && flight.radius == 60
-                        && solar.flight.radius == 36, "User satellite controller or isolation");
+                        && solar.flight.radius == StationKeeping.earthParkingRadius(solar.scale()) + 4, "User satellite controller or isolation");
                 var saved = flight.save(new net.minecraft.nbt.CompoundTag(), level.registryAccess());
                 h.assertTrue(Satellite.load(saved, level.registryAccess()).panels.equals(flight.panels), "Panel save");
                 var snapshot = solar.snapshot(container);

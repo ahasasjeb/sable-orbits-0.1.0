@@ -33,6 +33,15 @@ public final class BeltData extends SavedData {
 
     final Map<UUID, Rock> dormant = LinkedHashMap.newLinkedHashMap(MAIN_COUNT + KUIPER_COUNT);
     private long lastTick;
+    // A missing marker means the already saved geometry/velocities are from PR16 or earlier.
+    // Switch only at the start of one-shot generation, never just because a save was loaded.
+    SystemScale scale = SystemScale.LEGACY;
+
+    void startNewSystem() {
+        scale = SystemScale.EXPANDED;
+        setDirty();
+    }
+
     // The COM-space envelope is measured in the same synchronous sweep as position/velocity
     // integration. Its origin is a copy, not the sun's live pose.
     private final Vector3d boundsOrigin = new Vector3d();
@@ -176,6 +185,7 @@ public final class BeltData extends SavedData {
         // Bounds are derived from live positions, never trusted from persistence.
         BeltData belt = new BeltData();
         belt.lastTick = tag.getLong("tick");
+        if (tag.getInt("blocks_per_au") == SystemScale.EXPANDED.au()) belt.scale = SystemScale.EXPANDED;
         for (Celestial type : BELTS) {
             ByteBuffer data = ByteBuffer.wrap(tag.getByteArray(type.id()));
             int trailing = data.remaining() % RECORD_BYTES;
@@ -212,6 +222,7 @@ public final class BeltData extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putLong("tick", lastTick);
+        tag.putInt("blocks_per_au", (int) scale.au());
         int asteroids = 0;
         int kuiper = 0;
         for (Rock rock : dormant.values()) {

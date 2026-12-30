@@ -81,6 +81,32 @@ class FlightComputerTest {
     }
 
     @Test
+    void missionUsesTheScannedWorldUnlessAnAxisWasGiven() throws Exception {
+        var lua = new LuaState();
+        CoreLibraries.standardGlobals(lua);
+        var program = Files.readString(Path.of("src/main/resources/data/computercraft/lua/rom/programs/orbits/mission.lua"));
+        var source = "local run = function(...)\n" + program + "\nend\n" + """
+                local parking, axis, scans = 32, nil, 0
+                orbit = {
+                  inspect=function(body) assert(body == "earth"); scans=scans+1; return {parkingRadius=parking} end,
+                  setOrbit=function(_, a) axis=a end, attitude=function() end,
+                  telemetry=function() return {altitude=1,phase=0,solarFlux=1,hazard={}} end
+                }
+                print=function() end
+                sleep=function() error("first sample") end
+                for _, p in ipairs({32,62}) do
+                  parking=p
+                  assert(not pcall(run, "earth"))
+                  assert(axis==math.ceil(p / 0.9) and axis*0.9 >= p)
+                end
+                assert(not pcall(run, "earth","70","15","0.15"))
+                assert(axis==70 and scans==2)
+                """;
+        var stream = new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8));
+        LuaThread.runMain(lua, LoadState.load(lua, stream, "@mission-scale", lua.globals()));
+    }
+
+    @Test
     void receiverRequiresLocalPolicyAndHonorsItsDecisions() throws Exception {
         var lua = new LuaState();
         CoreLibraries.standardGlobals(lua);

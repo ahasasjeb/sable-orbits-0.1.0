@@ -49,14 +49,14 @@ print(earth.distance, earth.closingSpeed)
 ```sh
 rom/programs/orbits/survey earth optical
 rom/programs/orbits/survey earth infrared 6144 3456 60
-rom/programs/orbits/mission earth 42 20 0.1
+rom/programs/orbits/mission earth
 ```
 
 `survey` 是已知目标的辅助构图程序，不是无辅助的天文导航。它根据 `orbit.inspect` 同刻给出的镜头位置、坐标轴和目标显示几何中心控制姿态，横纵两个方向都须落在画面中央 10% 区域，且至少连续三次采样（跨四刻）构图稳定才请求拍摄。快门接单时还会重新检查构图，避免采样到曝光之间的漂移；30 秒内无法稳定对准时，可改用较宽视场。过小的视场仍可有意拍摄天体表面局部，并不强制目标整体入镜。
 
 例如远离内太阳系时可运行 `rom/programs/orbits/survey sun optical 1024 576 5` 缩小视场。光学拍摄完成后，程序另从真实成片识别太阳亮区；亮区中心并非目标的几何真值。未检测到太阳可能是遮挡、目标太小或颜色不明确；部分遮挡、画面边缘截断、相似亮源都会降低识别可信度。几何对准和成功曝光均不保证看见太阳。
 
-`mission` 会设定倾斜椭圆轨道并打印高度、相位、太阳辐照度和避障警报。电脑仍开机时，结束脚本后轨道仍有效。自然生成卫星的右键面板的「应用」随时可以恢复水平圆轨道、自动避障和调平。
+`mission` 会设定倾斜椭圆轨道并打印高度、相位、太阳辐照度和避障警报。省略半长轴时，它按本世界的 `orbit.inspect(body).parkingRadius` 计算，使近心点不低于推荐停泊半径；也可显式指定整数半长轴、倾角和偏心率。电脑仍开机时，结束脚本后轨道仍有效。自然生成卫星的右键面板的「应用」随时可以恢复水平圆轨道、自动避障和调平。
 
 ## 从主世界或其他维度遥控
 
@@ -107,7 +107,7 @@ rom/programs/orbits/ground change-me download 1 earth.png
 | `orbit.relative(name)` | 相对位置 delta、相对速度 velocity、距离 distance、接近速度 closingSpeed、视线可达 visible。closestTime 和 closestDistance 按当前相对速度预测未来 120 秒内最近接近的秒数和距离 |
 | `orbit.history()` | 飞行记录仪，每秒一行，保存最近两分钟的位置、速度、质量、太阳辐照度、任务、喷口和避障状态，重启清空 |
 | `orbit.scan(range=512, offset=0)` | 每页最多 64 个目标，含休眠小行星与加载中的玩家刚体。下一页将 offset 增加 64 |
-| `orbit.inspect(name)` | 目标的 id、type、position、velocity、mass、radius 和 distance；opticalCenter 是模拟导航查询的几何参考中心，camera 包含同一游戏刻的 tick、eye、forward、up、right、spin（非图像识别） |
+| `orbit.inspect(name)` | 目标的 id、type、position、velocity、mass、radius 和 distance；自然天体还有 parkingRadius，供小型卫星选择不穿过母星及其预设子卫星轨道范围的起始轨道（不是实时无碰撞保证）。opticalCenter 是模拟导航查询的几何参考中心，camera 包含同一游戏刻的 tick、eye、forward、up、right、spin（非图像识别） |
 | `orbit.setOrbit(name, a, phase=0, inclination=0, node=0, e=0)` | 自然天体绕行，整数半长轴最大 512，偏心率 0 至 0.85，近心点须留出空间。倾角 180 度可逆行 |
 | `orbit.fly("rendezvous", name, speed=12)` | 接近并匹配目标速度，在包围球外留出余量 |
 | `orbit.fly("impact", name, speed=12)` | 持续追击目标，忽略对该目标的避障。其他障碍仍会触发修正。可指定另一个刚体的 UUID |
@@ -139,7 +139,7 @@ rom/programs/orbits/ground change-me download 1 earth.png
 
 自制卫星的板面初始朝机身局部 +Y。先绕局部 Z 轴转动 tilt，再绕 X 轴转动 pitch。板面正对太阳时获得全部光照，倾斜时按入射角余弦降低发电，背光时发电为零。关机、拆除电脑和重载存档都会保留最后的局部角度。调节太阳能板无需电量，电池耗尽时可以重新对准太阳充电。
 
-空白卫星在 CC 电脑关闭或拆除后停止主动控制。重启时先滑行。可将自己的飞行任务写入 `startup.lua`，例如每次开机执行 `orbit.setOrbit("earth", 42, 0, 15)`。命令电量不足会报错，可以用 `pcall` 处理。
+空白卫星在 CC 电脑关闭或拆除后停止主动控制。重启时先滑行。可将自己的飞行任务写入 `startup.lua`，例如每次开机执行 `orbit.setOrbit("earth", orbit.inspect("earth").parkingRadius, 0, 15)`。命令电量不足会报错，可以用 `pcall` 处理。
 
 ### 收发器
 
@@ -147,7 +147,7 @@ rom/programs/orbits/ground change-me download 1 earth.png
 
 - `satcom.link()` 在星上返回到地面站的连接状态 connected、中继数 relays、单跳距离上限 range 和本机中继开关 repeater。找不到路径时 relays 为 −1。
 - `satcom.relay(true)` 让当前卫星参与转发，传入 false 可关闭。普通存档默认关闭，电脑关机也会停止中继。中继只转发数据，收端仍须自行编写处理程序。
-- 宇宙内按实际位置通信。其他维度共用地球 +X 一侧的模拟站点。单跳不超过 8192 格，优先直连，否则经最多六颗有电的卫星绕过天体。星上发送消耗 `1 + 字节数 / 1024` J，接收消耗 0.1 J，每次中继消耗 `0.5 + 字节数 / 2048` J。
+- 宇宙内按实际位置通信。其他维度共用地球 +X 一侧的模拟站点。单跳不超过 8192 格，优先直连，否则经最多六颗有电的卫星绕过天体。新世界每 AU 为 512 格，单跳相当于 16 AU；地球到土星在距离预算内，天王星和更外侧的行星则需中继。遮挡、电量和每一跳的距离仍各自生效。星上发送消耗 `1 + 字节数 / 1024` J，接收消耗 0.1 J，每次中继消耗 `0.5 + 字节数 / 2048` J。
 - `satcom.open(channel)` 和 `satcom.close(channel)` 订阅或关闭频道，可同时开 16 个，频道范围 0 至 65535。
 - `satcom.transmit(channel, replyChannel, message)` 发送至另一端。消息为最多 16384 字节的字符串。地面之间不互通，卫星的下行同时广播给 CC 无线调制解调器。
 - `local event, ch, reply, message, link = os.pullEvent("satcom_message")`。link 为 `"link"` 或 `"modem"`。使用物理调制解调器时照常处理 CC 的 `modem_message`。复杂结构可自行序列化。

@@ -24,7 +24,7 @@ public final class WaterPlanet {
         return body.getUserDataTag().getInt(SIDE);
     }
 
-    static void build(ServerSubLevel body) {
+    static void build(ServerSubLevel body, SystemScale scale) {
         var level = body.getLevel();
         var templates = level.getStructureManager();
         var wrecks = templates.listTemplates()
@@ -35,7 +35,8 @@ public final class WaterPlanet {
         Rotation rotation = Rotation.getRandom(random);
         var size = wreck.getSize(rotation);
         int longest = Math.max(size.getX(), Math.max(size.getY(), size.getZ()));
-        int side = (3 * longest + 1) / 2;
+        // Enlarge the planet, not the actual shipwreck, its loot or block-sized furnishings.
+        int side = scale.roundedSide(longest);
         CompoundTag data = new CompoundTag();
         data.putInt(SIDE, side);
         body.setUserDataTag(data);

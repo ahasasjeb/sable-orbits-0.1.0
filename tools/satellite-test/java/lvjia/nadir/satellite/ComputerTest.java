@@ -47,6 +47,9 @@ final class ComputerTest {
                 assert(orbit.telemetry().mass > 12, "mass")
                 local earth = orbit.inspect("earth")
                 assert(earth.distance > 0 and orbit.inspect(earth.id).type == "earth")
+                local moon = orbit.inspect("moon")
+                assert(earth.parkingRadius > earth.radius + 4 and moon.parkingRadius >= moon.radius + 4,
+                  "navigation uses actual body dimensions")
                 assert(not pcall(orbit.inspect,"missing") and not pcall(satcom.open,-1), "invalid input")
                 satcom.open(50)
                 satcom.close(50)

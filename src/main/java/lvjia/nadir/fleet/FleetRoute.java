@@ -1,6 +1,8 @@
 package lvjia.nadir.fleet;
 
+import lvjia.nadir.satellite.StationKeeping;
 import lvjia.nadir.universe.Celestial;
+import lvjia.nadir.universe.SystemScale;
 import org.joml.Vector3d;
 
 import java.util.SplittableRandom;
@@ -23,6 +25,15 @@ record FleetRoute(int number, Size size, Celestial primary, double radius, doubl
             this.halfLength = halfLength;
             this.crew = crew;
             this.buckets = buckets;
+        }
+
+        // Stock hull + real outboard hardware, not astronomical units. Include the far block faces
+        // and two blocks for mass-origin variation and manoeuvring; player-built craft are not resized.
+        double stockClearance() {
+            double x = halfWidth + (this == SCOUT ? 3.5 : 2.5);
+            double y = this == SCOUT ? 4.5 : 5.5;
+            double z = halfLength + 2.5;
+            return Math.ceil(Math.sqrt(x*x + y*y + z*z)) + 2;
         }
     }
 
@@ -87,6 +98,24 @@ record FleetRoute(int number, Size size, Celestial primary, double radius, doubl
             ships[start + i] = new FleetRoute(start + i + 1, Size.COURIER, Celestial.EARTH, 145, 1.2,
                     phase, 0, true, livery, Mission.FORMATION, null, 1, 0, 0, start + 1, side, back);
         }
+    }
+
+    /** Move only the original factory patrol band. The seeded spread, cruise speed, weave, livery
+     * and ports survive; clamping individual radii would instead pile the whole fleet into one lane. */
+    FleetRoute forLayout(SystemScale scale) {
+        if (scale != SystemScale.EXPANDED || primary == Celestial.SUN
+                || mission != Mission.ORBIT && mission != Mission.SHUTTLE) return this;
+        double outside = StationKeeping.outerMoonRadius(primary, scale);
+        if (second != null) outside = Math.max(outside, StationKeeping.outerMoonRadius(second, scale));
+        if (outside <= 0) return this;
+        double base = primary == Celestial.JUPITER || primary == Celestial.SATURN ? 174 : 67;
+        double shift = Math.ceil(outside + size.stockClearance()) - base;
+        if (shift <= 0) return this;
+        double r = radius + shift;
+        // Preserve the original vertical travel rather than raising the flight corridor as it widens.
+        double t = Math.asin(radius * Math.sin(tilt) / r);
+        return new FleetRoute(number, size, primary, r, speed, phase, t, avoids, livery, mission, second,
+                direction, weave, dwell, formation, lateral, trailing);
     }
 
     double angle(long tick) {

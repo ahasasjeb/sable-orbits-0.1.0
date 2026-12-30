@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.imaging.PhotoPrint;
 import lvjia.nadir.satellite.Satellite;
+import lvjia.nadir.satellite.StationKeeping;
 import lvjia.nadir.test.TerminalText;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -45,7 +46,9 @@ public final class ShowcaseSmoke {
         if (!(block instanceof AbstractComputerBlockEntity pc) || pc.getServerComputer() == null) return;
         var computer = pc.getServerComputer();
         var space = server.getLevel(ResourceKey.create(Registries.DIMENSION, Nadir.SPACE));
-        var flight = Nadir.system(space, SubLevelContainer.getContainer(space)).flight;
+        var solar = Nadir.system(space, SubLevelContainer.getContainer(space));
+        var flight = solar.flight;
+        int parking = StationKeeping.earthParkingRadius(solar.scale());
         if (tick % 100 == 0) System.out.println("SHOWCASE_STAGE " + stage + " label=" + pc.getLabel());
         if (tick % 200 == 0) {
             var screen = computer.getTerminalState().create();
@@ -87,11 +90,11 @@ public final class ShowcaseSmoke {
             computer.queueEvent("char", new Object[]{"2"});
             System.out.println("SHOWCASE_PHOTO_OK");
             stage++;
-        } else if (stage == 3 && flight.radius() == 42 && flight.eccentricity() == 0.1) {
+        } else if (stage == 3 && flight.radius() == (int) Math.ceil(parking / 0.9) && flight.eccentricity() == 0.1) {
             computer.queueEvent("char", new Object[]{"8"});
             System.out.println("SHOWCASE_ORBIT_OK");
             stage++;
-        } else if (stage == 4 && flight.radius() == 32 && flight.eccentricity() == 0) {
+        } else if (stage == 4 && flight.radius() == parking && flight.eccentricity() == 0) {
             stage++;
             server.saveEverything(false, true, true);
             System.out.println("SHOWCASE_COMPLETE");

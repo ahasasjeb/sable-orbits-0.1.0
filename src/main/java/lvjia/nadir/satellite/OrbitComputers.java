@@ -168,7 +168,7 @@ public final class OrbitComputers implements ILuaAPI {
         plan.put("deltaV", flight.power.charge / (PowerBus.JOULES_PER_IMPULSE * mass));
         var host = a.solar.contact(a.container, flight.target);
         if (host == null || host.type().equals("ship") || host.type().equals("satellite")) return plan;
-        double rate = StationKeeping.rate(Celestial.byId(host.type()), host.mass(), mass, flight.radius);
+        double rate = StationKeeping.rate(Celestial.byId(host.type()), host.mass(), mass, flight.radius, a.solar.scale());
         double radius = StationKeeping.orbitRadius(flight.radius, flight.eccentricity, flight.phase);
         plan.put("target", host.id().toString());
         plan.put("periapsis", flight.radius * (1 - flight.eccentricity));
@@ -258,6 +258,10 @@ public final class OrbitComputers implements ILuaAPI {
         var contact = a.resolve(name);
         var info = new java.util.LinkedHashMap<>(describe(contact, Nadir.center(a.body)));
         var orientation = a.body.logicalPose().orientation();
+        if (!contact.type().equals("ship") && !contact.type().equals("satellite")) {
+            info.put("parkingRadius", StationKeeping.parkingRadius(Celestial.byId(contact.type()),
+                    contact.radius(), a.solar.scale()));
+        }
         info.put("opticalCenter", vector(a.solar.opticalCenter(a.container, contact)));
         info.put("camera", Map.of("tick", a.container.getLevel().getGameTime(),
                 "eye", vector(SatelliteCamera.eye(a.body)), "forward", vector(orientation.transform(new Vector3d(0, 0, -1))),

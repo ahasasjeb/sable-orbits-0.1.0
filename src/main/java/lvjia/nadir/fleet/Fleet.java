@@ -10,6 +10,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.SolarSystem;
+import lvjia.nadir.universe.SystemScale;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.HolderLookup;
@@ -37,8 +38,10 @@ public final class Fleet extends SavedData {
     private final Map<Integer, Ship> launched = new HashMap<>();
     private final FleetRoute[] routes;
     private final int firstFormation;
+    // Null only before a new fleet chart has seen a generated solar system (/fleet can be used early).
+    private SystemScale chart;
 
-    private Fleet(long seed) {
+    Fleet(long seed) {
         routes = FleetRoute.plan(seed);
         int leader = routes[routes.length - 1].formation();
         firstFormation = leader == 0 ? routes.length : leader - 1;
@@ -53,8 +56,12 @@ public final class Fleet extends SavedData {
                 (tag, provider) -> load(level.getSeed(), tag), null), "sable_orbits_fleet");
     }
 
-    private static Fleet load(long seed, CompoundTag tag) {
+    static Fleet load(long seed, CompoundTag tag) {
         var fleet = new Fleet(seed);
+        if (!tag.contains("patrol_au", Tag.TAG_INT)) fleet.chooseChart(SystemScale.LEGACY);
+        else if (tag.getInt("patrol_au") != 0)
+            fleet.chooseChart(tag.getInt("patrol_au") == (int) SystemScale.EXPANDED.au()
+                    ? SystemScale.EXPANDED : SystemScale.LEGACY);
         for (Tag entry : tag.getList("ships", Tag.TAG_COMPOUND)) {
             var data = (CompoundTag) entry;
             int number = data.getInt("number");
@@ -65,8 +72,16 @@ public final class Fleet extends SavedData {
         return fleet;
     }
 
+    void chooseChart(SystemScale scale) {
+        if (chart != null) return; // existing stock routes and player-edited onboard programs keep their chart
+        chart = scale;
+        if (scale == SystemScale.EXPANDED)
+            for (int i = 0; i < routes.length; i++) routes[i] = routes[i].forLayout(scale);
+    }
+
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
+        tag.putInt("patrol_au", chart == null ? 0 : (int) chart.au());
         var list = new ListTag();
         launched.forEach((number, ship) -> {
             var data = new CompoundTag();
@@ -93,6 +108,7 @@ public final class Fleet extends SavedData {
         long tick = level.getGameTime();
         if (tick % 4 != 0 || !Nadir.COMPUTERS) return;
         var fleet = get(level);
+        fleet.chooseChart(solar.scale()); // Nadir ticks fleets only after solar generation
         // A last fix lets /fleet find a parked ship without keeping its plot and computer loaded.
         if (tick % CADENCE == 0) {
             for (var ship : fleet.launched.values()) {
@@ -130,7 +146,8 @@ public final class Fleet extends SavedData {
     static ServerSubLevel launch(ServerLevel level, ServerSubLevelContainer container, SolarSystem solar, int number) {
         if (!Nadir.COMPUTERS) return null;
         var fleet = get(level);
-        if (number < 1 || number > fleet.routes.length) return null;
+        if (number < 1 || number > fleet.routes.length || !solar.exists()) return null;
+        fleet.chooseChart(solar.scale());
         var ship = fleet.launched.get(number);
         if (ship != null)
             return container.getSubLevel(ship.id) instanceof ServerSubLevel body && !body.isRemoved() ? body : null;

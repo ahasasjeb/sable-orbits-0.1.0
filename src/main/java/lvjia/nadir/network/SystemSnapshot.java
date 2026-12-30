@@ -106,7 +106,8 @@ public record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload
                 }
             } else if (entry.vanilla()) {
                 out.writeLong(entry.pieces);
-            } else if (entry.type == Celestial.WATER) {
+            } else {
+                // Ordinary bodies also need their actual geometry; old plots were not enlarged.
                 out.writeVarInt(entry.side);
             }
         });
@@ -126,7 +127,7 @@ public record SystemSnapshot(List<Entry> entries) implements CustomPacketPayload
                 return new Entry(id, type, center, rotation, pieces, 0, jets, panels);
             }
             return new Entry(id, type, center, rotation, type.side == 0 ? in.readLong() : 0,
-                    type == Celestial.WATER ? in.readVarInt() : type.side);
+                    type.side == 0 ? 0 : in.readVarInt());
         }));
     }
 

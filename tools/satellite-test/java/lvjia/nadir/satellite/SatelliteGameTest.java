@@ -50,7 +50,12 @@ public class SatelliteGameTest {
         h.assertTrue(FragmentPieces.mask(craft, Celestial.SATELLITE) == 7, "Incorrect shape");
         h.assertTrue(solar.snapshot(container).entries().stream().filter(e -> e.type() == Celestial.SATELLITE).count() == 1, "Duplicate");
         h.assertTrue(solar.targets(container).size() > 2000, "Incomplete targets");
-        h.assertTrue(Math.abs(Nadir.center(craft).distance(Nadir.center(earth)) - 32) < 0.1, "Launch radius");
+        int parking = StationKeeping.earthParkingRadius(solar.scale());
+        var moon = solar.find(container, Celestial.MOON);
+        var moonRadius = solar.contact(container, moon.getUniqueId()).radius();
+        h.assertTrue(parking >= solar.scale().apoapsis(Celestial.MOON) + moonRadius + 4,
+                "Parking orbit cuts through lunar apoapsis");
+        h.assertTrue(Math.abs(Nadir.center(craft).distance(Nadir.center(earth)) - parking) < 0.1, "Launch radius");
         System.out.println("SATELLITE_LAUNCH_MASS " + mass);
         var player = FakePlayerFactory.getMinecraft(level);
         var center = Nadir.center(craft);
@@ -73,9 +78,9 @@ public class SatelliteGameTest {
             h.assertTrue(menu.clickMenuButton(player, PLUS_ONE.ordinal()), "Radius edit failed");
         }
         h.assertTrue(menu.clickMenuButton(player, FORWARD_30.ordinal()), "Phase edit failed");
-        h.assertTrue(solar.flight.radius == 32, "Committed before apply");
+        h.assertTrue(solar.flight.radius == parking, "Committed before apply");
         h.assertTrue(menu.clickMenuButton(player, APPLY.ordinal()), "Apply failed");
-        h.assertTrue(solar.flight.radius == 36, "Incorrect radius");
+        h.assertTrue(solar.flight.radius == parking + 4, "Incorrect radius");
         var frame = solar.snapshot(container);
         var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
         try {
@@ -97,7 +102,7 @@ public class SatelliteGameTest {
             var radius = Nadir.center(craft).distance(Nadir.center(earth));
             System.out.println("SATELLITE_BUILT_MASS " + craft.getMassTracker().getMass() + " RADIUS " + radius);
             h.assertTrue(craft.getMassTracker().getMass() > mass, "Payload has no mass");
-            h.assertTrue(Math.abs(radius - 36) < 0.2, "Orbit not restored");
+            h.assertTrue(Math.abs(radius - (parking + 4)) < 0.2, "Orbit not restored");
             player.gameMode.destroyBlock(at.above());
             h.assertTrue(level.isEmptyBlock(at.above()), "Satellite protection covered player build");
             // Keep this temporary plot out of the shared simulation until all other assertions finish.

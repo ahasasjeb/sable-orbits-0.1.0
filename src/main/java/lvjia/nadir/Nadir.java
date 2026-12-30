@@ -151,7 +151,7 @@ public final class Nadir {
         if (COMPUTERS) Fleet.tick(level, container, solar);
         if (level.getGameTime() % 4 == 0) solar.updateFlights(container);
         if (level.getGameTime() % 4 != 0 && !level.tickRateManager().isFrozen()) return;
-        SUNLIGHT.get().update(level, solar.sun(container), Celestial.SUN.side);
+        SUNLIGHT.get().update(level, solar.sun(container), solar.scale().side(Celestial.SUN));
         if (!level.players().isEmpty()) {
             var snapshot = solar.snapshot(container);
             for (var player : level.players()) {
@@ -198,7 +198,9 @@ public final class Nadir {
         if (!isSpace(level)) return 0;
         if (state.getBlock() instanceof SurfaceBlock) {
             Celestial type = orbitTicket(level, pos);
-            return type == null ? 0 : blockMass * type.surfaceMassScale;
+            if (type == null) return 0;
+            var system = systems.get(level);
+            return blockMass * type.surfaceMassScale(system == null ? SolarSystem.savedScale(level) : system.scale());
         }
         if (state.is(Blocks.WATER)) return waterPlanet(level, pos) ? 0.01 : 0;
         boolean ice = state.is(BlockTags.ICE);
