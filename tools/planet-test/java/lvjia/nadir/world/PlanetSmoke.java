@@ -2,6 +2,7 @@ package lvjia.nadir.world;
 
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.mixinterface.entity.entity_sublevel_collision.EntityMovementExtension;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.gravity.GravityFields;
@@ -91,6 +92,9 @@ public final class PlanetSmoke {
             edits(earth);
             walk(earth);
             walk(solar.find(container, DEIMOS));
+            for (var type : new Celestial[]{JUPITER, SATURN, URANUS, NEPTUNE}) {
+                descend(solar.find(container, type), type);
+            }
             if (ocean) {
                 WaterChecks.start(earth);
                 server.tickRateManager().requestGameToSprint(100);
@@ -143,6 +147,28 @@ public final class PlanetSmoke {
                 check(ocean, "Missing ocean " + type + " " + face);
             }
         }
+    }
+
+    private static void descend(ServerSubLevel body, Celestial type) {
+        var player = FakePlayerFactory.getMinecraft(body.getLevel());
+        var center = body.getPlot().getCenterBlock();
+        var start = new Vector3d(center.getX() + .5, center.getY() + .5, center.getZ() + .5);
+        start.y += type.width() * .5 + 3 + SurfaceWalker.RADIUS;
+        var walker = stand(body, start);
+        int ticks = 0;
+        double previousDepth = -4;
+        do {
+            check(walker.travel(player, Vec3.ZERO, false), "Lost giant " + type);
+            double depth = -PlanetAtlas.near(player).altitude();
+            check(depth > previousDepth || player.onGround(), "Descent stalled " + type + " at " + depth);
+            previousDepth = depth;
+            ticks++;
+        } while (!player.onGround());
+        var surface = PlanetAtlas.near(player);
+        check(surface != null && Math.abs(surface.local().y - type.solidRadius() - .5 - SurfaceWalker.RADIUS) < .001,
+                "Unexpected support inside " + type + " " + surface);
+        ((EntityMovementExtension) player).sable$setTrackingSubLevel(null);
+        System.out.println("PLANETS_DESCENT " + type + " ticks=" + ticks);
     }
 
     private static void edits(ServerSubLevel earth) {
@@ -204,7 +230,7 @@ public final class PlanetSmoke {
             if (player.onGround()) supported++;
         }
         check(faces.size() == 4 && supported > type.width() * 16, "Walk " + type + " " + faces + " supported " + supported);
-        ((dev.ryanhcode.sable.mixinterface.entity.entity_sublevel_collision.EntityMovementExtension) player).sable$setTrackingSubLevel(null);
+        ((EntityMovementExtension) player).sable$setTrackingSubLevel(null);
         original.forEach((at, state) -> body.getLevel().setBlock(at, state, 2 | 16));
         System.out.println("PLANETS_WALK " + type + " " + faces + " supported=" + supported);
     }

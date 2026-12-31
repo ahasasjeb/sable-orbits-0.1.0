@@ -52,6 +52,15 @@ function vortex(u, v, x, y, width, height, strength) {
 }
 
 function weather(row, u, v) {
+    if (row === 13) {
+        // Small-scale turbulence for flights through a cloud. Both
+        // directions wrap, so it can also advect with the wind.
+        const curl = field(u, v, 9, 5);
+        const billows = field(u + .045*curl, v - .09*curl, 34, 17);
+        const detail = field(u + .014*billows, v + .016*curl, 110, 55);
+        const density = 255 * clamp(.5 + .45*curl + .57*billows + .38*detail);
+        return [density, density, density, 255];
+    }
     const lat = (.5 - v) * PI;
     const polar = smooth(clamp(2 * cos(lat)));
     let storm = 10;
@@ -121,6 +130,15 @@ function weather(row, u, v) {
             rgb = [255,251,232];
             alpha = clamp((streak + .36*turbulence - .12)*1.8);
             break;
+        case 10: // Sulfide deck of Jupiter and Saturn.
+            rgb = mix([102,56,51], [236,166,98], .53 + .35*streak + .44*turbulence + .18*sin(15*belt));
+            break;
+        case 11: // Sulfides below methane clouds on the ice giants.
+            rgb = mix([27,51,94], [104,169,184], .45 + .45*swirl + .35*turbulence + .33*streak);
+            break;
+        case 12: // Deep water clouds.
+            rgb = mix([39,49,66], [189,196,208], .49 + .39*swirl + .6*turbulence);
+            break;
     }
     return [...rgb, 255*alpha];
 }
@@ -139,7 +157,8 @@ function bake(path, width, height, sample) {
     assert.equal(encoded.exitCode, 0);
 }
 
-bake("space/weather", 512, 256 * 10, (u, v) => weather(floor(v * 10), u, v * 10 % 1));
+const rows = 14;
+bake("space/weather", 512, 256 * rows, (u, v) => weather(floor(v * rows), u, v * rows % 1));
 mkdirSync("src/main/resources/assets/sable_orbits/textures/block", {recursive: true});
 for (const [name, dark, bright] of [
     ["solar_plasma", [221,64,6], [255,236,108]],

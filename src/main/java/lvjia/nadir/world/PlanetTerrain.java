@@ -153,7 +153,7 @@ public final class PlanetTerrain {
 
         private Block rock(int x, int y, int z, int shell, int depth) {
             if (Atmosphere.giant(body)) return geology.at(depth, x, y, z);
-            if (body == CALLISTO && shell < radius * .82 || body == RHEA && depth > 0) {
+            if ((body == CALLISTO && shell < radius * .82) || (body == RHEA && depth > geology.maxCut)) {
                 return noise.getValue(x * .37, y * .37, z * .37) > .12 ? Blocks.PACKED_ICE : Blocks.TUFF;
             }
             if (body == TITAN && depth >= 2 && depth <= 4) {
@@ -222,11 +222,15 @@ public final class PlanetTerrain {
         }
     }
 
-    private record Materials(Block surface, Block patches, Block deep) {}
+    private record Materials(Block surface, Block patches, Block deep) {
+        Materials(Block block) {
+            this(block, block, block);
+        }
+    }
 
     private static Materials materials(Celestial body) {
         return switch (body) {
-            case SUN -> new Materials(Nadir.SOLAR_PLASMA.get(), Nadir.SOLAR_PLASMA.get(), Nadir.SOLAR_PLASMA.get());
+            case SUN -> new Materials(Nadir.SOLAR_PLASMA.get());
             case MERCURY -> new Materials(Blocks.BASALT, Blocks.ANDESITE, Blocks.BLACKSTONE);
             case VENUS -> new Materials(Blocks.SMOOTH_BASALT, Blocks.ORANGE_TERRACOTTA, Blocks.BASALT);
             case MARS -> new Materials(Blocks.RED_SANDSTONE, Blocks.RED_TERRACOTTA, Blocks.RED_SANDSTONE);
@@ -235,7 +239,8 @@ public final class PlanetTerrain {
             case ARROKOTH -> new Materials(Blocks.RED_TERRACOTTA, Blocks.GRANITE, Blocks.BROWN_TERRACOTTA);
             case BENNU -> new Materials(Blocks.BLACKSTONE, Blocks.DEEPSLATE, Blocks.TUFF);
             case EROS, DIDYMOS, DIMORPHOS -> new Materials(Blocks.ANDESITE, Blocks.TUFF, Blocks.STONE);
-            case JUPITER, SATURN, URANUS, NEPTUNE -> new Materials(Blocks.TUFF, Blocks.TUFF, Blocks.TUFF);
+            case JUPITER, SATURN -> new Materials(Blocks.BLACKSTONE);
+            case URANUS, NEPTUNE -> new Materials(Blocks.TUFF);
             case PLUTO -> new Materials(Blocks.PACKED_ICE, Blocks.GRANITE, Blocks.BLUE_ICE);
             case MAKEMAKE -> new Materials(Blocks.PINK_TERRACOTTA, Blocks.SNOW_BLOCK, Blocks.PACKED_ICE);
             case HAUMEA -> new Materials(Blocks.PACKED_ICE, Blocks.SNOW_BLOCK, Blocks.BLUE_ICE);

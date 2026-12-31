@@ -172,6 +172,9 @@ final class FrozenVolume implements BlockGetter {
                 if (kitPart) hardware(state, pos, out, infrared ? actual.material().thermal() : 0);
                 var look = kitPart ? BlockAppearance.NONE : actual;
                 if (look == BlockAppearance.NONE && fluid.isEmpty()) continue;
+                // Far-side vegetation, buildings and water also count towards
+                // the geometry budget. Allow for shapes overhanging their cell.
+                if (orbitalEarth && !look.full() && outside && covered(pos, eye, neighbor, cache, 1)) continue;
                 // Waterlogged stairs and fences carry both solid and fluid faces.
                 boolean hasFluid = !look.full() && !fluid.isEmpty();
                 float height = hasFluid ? fluidHeight(fluid, pos) : 0;
@@ -210,7 +213,8 @@ final class FrozenVolume implements BlockGetter {
                 var normal = infrared ? look.material() : look.material().withThermal(0);
                 if (look.full()) {
                     if (outside && exposed != 0 && normal.opacity() == 1) exposed &= facingEye(pos, eye);
-                    if (exposed == 0 || (outside && covered(pos, eye, neighbor, cache))) continue;
+                    if (exposed == 0 || (outside && covered(pos, eye, neighbor, cache, 0))) continue;
+                    if (band == CameraFrame.Band.OPTICAL && normal.luminous()) normal = look.opticalSurface(state, pos);
                     tile(planar, tiles, exposed & ~nozzle, x, y, z, normal, 1);
                     tile(planar, tiles, exposed & nozzle, x, y, z, look.nozzleMaterial(), 1);
                 } else {
@@ -233,18 +237,28 @@ final class FrozenVolume implements BlockGetter {
         return mask;
     }
 
-    // A quarter of the way from the block to the lens, the entire bundle of
-    // sight lines fits in a 0.75-block cube. If every intersected cell is solid,
-    // this block is hidden. This removes underground and far-side terrain
-    // without assuming the planet is solid after player edits.
+    // Test the entire bundle of rays from a cell to the pupil. For distant
+    // planetary shots, test in plot units. A quarter of the way to the lens
+    // can be well outside the planet even for cells on the far hemisphere.
     private boolean covered(BlockPos pos, Vector3d eye, BlockPos.MutableBlockPos at,
-                            Map<BlockState, BlockAppearance> cache) {
-        double x = .75 * pos.getX() + .25 * eye.x;
-        double y = .75 * pos.getY() + .25 * eye.y;
-        double z = .75 * pos.getZ() + .25 * eye.z;
-        for (int py = (int) Math.floor(y); py <= y + .75; py++) {
-            for (int pz = (int) Math.floor(z); pz <= z + .75; pz++) {
-                for (int px = (int) Math.floor(x); px <= x + .75; px++) {
+                            Map<BlockState, BlockAppearance> cache, double margin) {
+        if (!orbitalEarth) return blocked(pos, eye, at, cache, .25, margin);
+        double distance = eye.distance(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5);
+        for (int step = 8; step <= 128 && step < distance; step *= 2) {
+            if (blocked(pos, eye, at, cache, step / distance, margin)) return true;
+        }
+        return false;
+    }
+
+    private boolean blocked(BlockPos pos, Vector3d eye, BlockPos.MutableBlockPos at,
+                            Map<BlockState, BlockAppearance> cache, double t, double margin) {
+        double x = (1 - t) * (pos.getX() - margin) + t * eye.x;
+        double y = (1 - t) * (pos.getY() - margin) + t * eye.y;
+        double z = (1 - t) * (pos.getZ() - margin) + t * eye.z;
+        double side = (1 - t) * (1 + 2 * margin);
+        for (int py = (int) Math.floor(y); py <= y + side; py++) {
+            for (int pz = (int) Math.floor(z); pz <= z + side; pz++) {
+                for (int px = (int) Math.floor(x); px <= x + side; px++) {
                     var state = state(px, py, pz);
                     if (state.isAir() || hardware(state)) return false;
                     var block = appearance(state, at.set(px, py, pz), cache);

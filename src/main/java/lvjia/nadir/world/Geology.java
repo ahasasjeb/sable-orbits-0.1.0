@@ -16,7 +16,7 @@ final class Geology {
 
     Geology(Celestial body, Block basement) {
         int radius = body.solidRadius();
-        column = new Block[radius + 1];
+        column = new Block[radius];
         int limit = body == Celestial.TITAN ? 1 : Math.min(5, radius / 3);
         for (int depth = 0; depth < radius; depth++) {
             double r = 1 - (double) depth / radius;
@@ -84,8 +84,8 @@ final class Geology {
             }
             // Small rubble piles and irregular moons have no assumed metal core.
             case PHOBOS, DEIMOS, DIMORPHOS, PROTEUS, NEREID -> basement;
-            case JUPITER, SATURN -> r < .55 ? DEEPSLATE_IRON_ORE : BLACKSTONE;
-            case URANUS, NEPTUNE -> r < .65 ? DEEPSLATE : TUFF;
+            case JUPITER, SATURN -> r < .55 ? DEEPSLATE_IRON_ORE : basement;
+            case URANUS, NEPTUNE -> r < .65 ? DEEPSLATE : basement;
             default -> basement;
         };
     }

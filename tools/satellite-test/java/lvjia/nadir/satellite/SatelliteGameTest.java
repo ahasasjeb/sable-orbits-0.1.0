@@ -89,11 +89,11 @@ public class SatelliteGameTest {
         h.runAfterDelay(20, () -> OrbitStorageTest.run(h, solar, container));
         // GameTest ticks can run much faster than wall time. The 6K render and
         // the computer handshake share the asynchronous FIFO camera worker.
-        boolean[] complete = {true, true};
+        boolean[] complete = {true, true, true};
         if (net.neoforged.fml.ModList.get().isLoaded("computercraft")) {
-            complete[0] = complete[1] = false;
+            complete[0] = complete[1] = complete[2] = false;
             ComputerTest.run(h, level, at, () -> complete[0] = true);
-            ShowcaseTest.run(h, level, at);
+            ShowcaseTest.run(h, level, at, () -> complete[2] = true);
             FleetTest.run(h, level, container, solar);
             WorkshopTest.run(h, level, container, solar, () -> complete[1] = true);
         }
@@ -125,8 +125,8 @@ public class SatelliteGameTest {
             level.removeBlock(at.above(), false);
             System.out.println("SATELLITE_IDLE_MACHINERY_OK");
             VacuumFlightTest.onSatellite(h, level, craft);
-            h.startSequence().thenWaitUntil(() -> h.assertTrue(complete[0] && complete[1],
-                    "Waiting for the modem handshake and 6K camera")).thenExecute(() -> CameraDeviceTest.run(h));
+            h.startSequence().thenWaitUntil(() -> h.assertTrue(complete[0] && complete[1] && complete[2],
+                    "Waiting for the modem, flight lab and 6K camera")).thenExecute(() -> CameraDeviceTest.run(h));
         });
     }
 }

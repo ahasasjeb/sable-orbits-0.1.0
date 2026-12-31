@@ -242,7 +242,7 @@ public final class SolarSystem {
             var type = typeOf(body);
             if (type != null) {
                 if (!OrbitalSpace.active(body)) return new Vector3d(contact.center());
-                if (type.namedAsteroid()) return Nadir.center(body);
+                if (type.namedAsteroid() && !PlanetaryWorld.isSurface(body.getLevel())) return Nadir.center(body);
                 return Celestial.center(body, body.logicalPose());
             }
         }

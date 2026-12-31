@@ -27,18 +27,28 @@ public final class CameraFrame {
     // Face order: front (+Z), right (+X), back (-Z), left (-X), top (+Y), bottom (-Y).
     public static final int ALL_FACES = 0x3f;
 
+    /** Prelit ARGB of an optical effect, sampled only by the rendering worker. */
+    @FunctionalInterface
+    public interface Overlay {
+        int sample(int face, double u, double v);
+    }
+
     /** Geometry in the immutable exposure. Opacity applies to each visible surface.
      * Thermal emission is a separate game-only infrared signal, never a star/UV/optical flag.
      */
     public record Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint,
-                       boolean star, float opacity, int faces, float thermal, CloudLayer.View cloud) {
+                       boolean star, float opacity, int faces, float thermal, CloudLayer.View cloud, Overlay overlay) {
+        public Cube(Vector3d center, Quaterniond rotation, Vector3d half, int faces, Overlay overlay) {
+            this(center, rotation, half, -1, 0, false, 1, faces, 0, null, overlay);
+        }
+
         public Cube(Vector3d center, Quaterniond rotation, Vector3d half, CloudLayer.View cloud) {
-            this(center, rotation, half, -1, 0, false, cloud.opacity(), cloud.faces(), 0, cloud);
+            this(center, rotation, half, -1, 0, false, cloud.opacity(), cloud.faces(), 0, cloud, null);
         }
 
         public Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint,
                     boolean star, float opacity, int faces, float thermal) {
-            this(center, rotation, half, row, tint, star, opacity, faces, thermal, null);
+            this(center, rotation, half, row, tint, star, opacity, faces, thermal, null, null);
         }
 
         public Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint, boolean star) {
@@ -74,6 +84,17 @@ public final class CameraFrame {
             {6, 7, 5, 4}, {7, 3, 1, 5}, {3, 2, 0, 1}, {2, 6, 4, 0}, {2, 3, 7, 6}, {4, 5, 1, 0}
     };
 
+    /** Interpolate alpha like the two triangles of a client quad. */
+    public static Overlay gradient(int rgb, int[] alphas) {
+        return (face, u, v) -> {
+            int[] corners = CORNERS[face];
+            double start = alphas[corners[0]] * (1 - Math.max(u, v));
+            double end = alphas[corners[2]] * Math.min(u, v);
+            double side = alphas[corners[u > v ? 1 : 3]] * Math.abs(u - v);
+            return rgb | (int) Math.round(start + end + side) << 24;
+        };
+    }
+
     private record Texture(int[] rgb, int width) {
         static Texture read(String name) {
             try (var stream = CameraFrame.class.getResourceAsStream("/assets/sable_orbits/textures/space/" + name + ".png")) {
@@ -90,22 +111,51 @@ public final class CameraFrame {
             return rgb[(row * side + (int) (v * side)) * width + face * side + (int) (u * side)];
         }
 
+        // Match GL_LINEAR including the half-texel offset at the longitude seam.
+        private int filtered(double x, double y) {
+            int column = (int) Math.floor(x), row = (int) Math.floor(y);
+            float dx = (float) (x - column), dy = (float) (y - row);
+            int left = Math.floorMod(column, width), right = (left + 1) % width;
+            int base = row * width;
+            int a = rgb[base + left], b = rgb[base + right];
+            int next = (base + width) % rgb.length;
+            int c = rgb[next + left], d = rgb[next + right];
+            int result = 0;
+            for (int shift = 0; shift <= 24; shift += 8) {
+                float top = (a >>> shift & 255) * (1 - dx) + (b >>> shift & 255) * dx;
+                float bottom = (c >>> shift & 255) * (1 - dx) + (d >>> shift & 255) * dx;
+                result |= Math.round(top * (1 - dy) + bottom * dy) << shift;
+            }
+            return result;
+        }
+
         // Invert the face UVs, then sample the same spherical field as weather.fsh.
-        int weather(int face, CloudLayer.View layer, double u, double v) {
+        int weather(int face, CloudLayer.View layer, double u, double v, double footprint, double light) {
             double a = 2 * u - 1, b = 2 * v - 1;
             double x = switch (face) { case 1 -> 1; case 2 -> -a; case 3 -> -1; default -> a; };
             double y = switch (face) { case 4 -> 1; case 5 -> -1; default -> -b; };
             double z = switch (face) { case 0 -> 1; case 1 -> -a; case 2 -> -1; case 3 -> a; case 4 -> b; default -> -b; };
-            if (layer.row() < 2) {
-                double north = -x;
-                x = y;
-                y = north;
-            }
-            double lon = Math.atan2(x, z) / Math.TAU + .5 + layer.phase();
-            double lat = Math.acos(y / Math.sqrt(1 + a*a + b*b)) / Math.PI;
+            boolean earth = layer.row() < 2;
+            double lon = Math.atan2(earth ? y : x, z) / Math.TAU + .5 + layer.phase();
+            double lat = Math.acos((earth ? -x : y) / Math.sqrt(1 + a*a + b*b)) / Math.PI;
             int height = width / 2;
-            int row = layer.row() * height + (int) (.5 + lat * (height - 1));
-            return rgb[row * width + (int) ((lon - Math.floor(lon)) * width)];
+            int argb = filtered(lon * width - .5, layer.row() * height + lat * (height - 1));
+            int alpha = argb >>> 24;
+            if (footprint < .008) {
+                double t = Math.clamp((.008 - footprint) / .007, 0, 1);
+                double s = (x + .74 * z) * 3 + layer.phase() * 14;
+                double h = (y - .65 * z) * 6 - layer.phase() * 5;
+                int noise = filtered(s * width - .5, rgb.length / width - 1 - (h - Math.floor(h)) * (height - 1));
+                double density = ((noise & 255) / 255.0 - .5) * t * t * (3 - 2 * t);
+                light *= 1 + .55 * density;
+                if (layer.opacity() < 1) alpha = Math.clamp(Math.round(alpha + density * .7 * 255), 0, 255);
+            }
+            int result = alpha << 24;
+            for (int shift = 0; shift <= 16; shift += 8) {
+                int channel = Math.min(255, (int) Math.round((argb >> shift & 255) * light));
+                result |= channel << shift;
+            }
+            return result;
         }
     }
 
@@ -456,6 +506,7 @@ public final class CameraFrame {
     }
 
     private void add(StripeFaces[] stripes, Cube cube) {
+        if (cube.overlay != null && band != Band.OPTICAL) return;
         if (cube.cloud != null && band == Band.DEPTH && cube.opacity < 1) return;
         if (cube.opacity == 0 || cube.faces == 0 || !cube.center.isFinite() || !cube.half.isFinite()
                 || cube.half.x <= 0 || cube.half.y <= 0 || cube.half.z <= 0) return;
@@ -470,7 +521,7 @@ public final class CameraFrame {
         var localEye = cube.rotation.transformInverse(eye.sub(cube.center, new Vector3d()));
         boolean doubleSided = cube.opacity < 1 || cube.faces != ALL_FACES || Math.abs(localEye.x) <= cube.half.x
                 && Math.abs(localEye.y) <= cube.half.y && Math.abs(localEye.z) <= cube.half.z;
-        boolean transparent = cube.opacity < 1 && band != Band.DEPTH;
+        boolean transparent = cube.overlay != null || (cube.opacity < 1 && band != Band.DEPTH);
 
         Vector3d[] corners = new Vector3d[8];
         for (int i = 0; i < 8; i++) {
@@ -562,11 +613,18 @@ public final class CameraFrame {
                     if (!(a >= 0 && a < 1 && b >= 0 && b < 1)) continue;
                     int colour;
                     float opacity = cube.opacity;
-                    if (cube.cloud != null) {
-                        int argb = Weather.FIELD.weather(index, cube.cloud, a, b);
+                    if (cube.overlay != null) {
+                        int argb = cube.overlay.sample(index, a, b);
+                        opacity = (argb >>> 24) / 255f;
+                        if (opacity == 0) continue;
+                        colour = argb & 0xffffff;
+                    } else if (cube.cloud != null) {
+                        double footprint = footprint(t, a, b);
+                        double brightness = band == Band.OPTICAL ? background.ambient + background.diffuse * light : 1;
+                        int argb = Weather.FIELD.weather(index, cube.cloud, a, b, footprint, brightness);
                         opacity *= (argb >>> 24) / 255f;
                         if (opacity == 0) continue;
-                        colour = shade(argb, light, false, 0, t, dx, dy);
+                        colour = band == Band.OPTICAL ? argb & 0xffffff : shade(argb, light, false, 0, t, dx, dy);
                     } else if (cube.row < 0 && band != Band.DEPTH) {
                         colour = solidColour;
                     } else {
@@ -582,6 +640,15 @@ public final class CameraFrame {
                 }
             }
             return true;
+        }
+
+        // Differentiate the perspective ray/plane intersection. The third local
+        // axis is constant on a cube face, so these two spans give length(fwidth(local)).
+        private double footprint(double t, double a, double b) {
+            double alongU = (a - du) / plane, alongV = (b - dv) / plane;
+            double da = Math.abs(u.x - normal.x * alongU) + Math.abs(u.y - normal.y * alongU);
+            double db = Math.abs(v.x - normal.x * alongV) + Math.abs(v.y - normal.y * alongV);
+            return 2 * t / focal * Math.sqrt(da * da + db * db);
         }
     }
 

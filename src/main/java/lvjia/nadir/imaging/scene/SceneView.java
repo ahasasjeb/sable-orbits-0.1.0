@@ -46,6 +46,9 @@ final class SceneView {
         return pose.rotation.transformInverse(eye.sub(pose.position, new Vector3d())).div(pose.scale).add(pose.pivot);
     }
 
+    double focalPixels() { return focal; }
+    Quaterniond orientation() { return new Quaterniond(inverse).conjugate(); }
+
     boolean visible(Vector3d center, double radius) {
         var p = inverse.transform(new Vector3d(center).sub(eye));
         double d = -p.z;

@@ -62,6 +62,31 @@ class FlightComputerTest {
     }
 
     @Test
+    void missionDefaultsOnlyApplyToOmittedArguments() throws Exception {
+        var lua = new LuaState();
+        CoreLibraries.standardGlobals(lua);
+        var program = Files.readString(Path.of("src/main/resources/data/computercraft/lua/rom/programs/orbits/mission.lua"));
+        String source = "local mission = function(...)\n" + program + "\nend\n" + """
+                local calls = 0
+                orbit = {
+                    setOrbit = function(body, axis, phase, tilt, node, e)
+                        calls = calls + 1
+                        assert(body == "earth" and axis == 160 and tilt == 20 and e == .1)
+                    end,
+                    attitude = function() error("tracking", 0) end
+                }
+                assert(not pcall(mission, "earth", "typo"))
+                assert(not pcall(mission, "earth", "160", "bad"))
+                assert(not pcall(mission, "earth", "160", "20", "bad"))
+                assert(calls == 0)
+                local ok, msg = pcall(mission)
+                assert(not ok and msg == "tracking" and calls == 1)
+                """;
+        var stream = new ByteArrayInputStream(source.getBytes(StandardCharsets.UTF_8));
+        LuaThread.runMain(lua, LoadState.load(lua, stream, "@mission", lua.globals()));
+    }
+
+    @Test
     void examplesCompileWithCobalt() throws Exception {
         var state = new LuaState();
         try (var programs = Files.list(Path.of("src/main/resources/data/computercraft/lua/rom/programs/orbits"))) {

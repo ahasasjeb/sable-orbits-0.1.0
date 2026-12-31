@@ -70,12 +70,13 @@ public final class SatelliteCamera extends Camera {
     public int telescope(SolarSystem solar, ServerSubLevelContainer container, ServerSubLevel body,
                          Celestial type, int size) {
         var target = solar.find(container, type);
-        if (target == null || target.isRemoved() || type.side <= 0 || type.namedAsteroid())
+        if (target == null || target.isRemoved() || type.side <= 0)
             throw new IllegalArgumentException("Expected a named planet, moon or sun");
         var pose = body.logicalPose();
         var eye = eye(body, pose);
-        var center = Celestial.center(target, target.logicalPose());
-        double side = PlanetaryWorld.isSurface(container.getLevel()) ? type.width() : type.side;
+        boolean terrain = PlanetaryWorld.isSurface(container.getLevel());
+        var center = type.namedAsteroid() && !terrain ? Nadir.center(target) : Celestial.center(target, target.logicalPose());
+        double side = type.opticalWidth(terrain ? type.width() : type.side, eye.distance(center));
         var scope = Telescope.aim(type.id(), eye, new Quaterniond(pose.orientation()).normalize(), center, side);
         solar.sight.sample(solar, container);
         if (!solar.sight.clear(eye, center, target.getUniqueId()))

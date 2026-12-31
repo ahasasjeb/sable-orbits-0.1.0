@@ -25,6 +25,9 @@ class AtmosphereTest {
             assertTrue(layers.contains(body == JUPITER || body == SATURN
                     ? Layer.METALLIC_HYDROGEN : Layer.HOT_ICE_MIXTURE));
             assertTrue(layers.contains(body == JUPITER ? Layer.DILUTE_CORE : Layer.CORE));
+            var decks = CloudLayer.of(body);
+            assertEquals(Layer.WATER_CLOUD, terrain(body, decks.get(0).blocks()).layer());
+            assertEquals(Layer.SULFIDE_CLOUD, terrain(body, decks.get(1).blocks()).layer());
         }
     }
 

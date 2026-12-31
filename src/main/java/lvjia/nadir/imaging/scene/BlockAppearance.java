@@ -2,6 +2,7 @@ package lvjia.nadir.imaging.scene;
 
 import lvjia.nadir.thruster.ThrusterBlock;
 import lvjia.nadir.thruster.ThrusterEntity;
+import lvjia.nadir.universe.SolarPlasmaBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
@@ -29,6 +30,21 @@ record BlockAppearance(List<AABB> boxes, Material material, boolean full, int no
     }
     BlockAppearance(List<AABB> boxes, Material material, boolean full) {
         this(boxes, material, full, 0, 0);
+    }
+
+    // Average granulation in each exposed cell using optical solar atlas
+    // colours. Vary the local brightness without splitting the hidden mesh.
+    private static final int[][] PLASMA = {
+            {0x962910, 0xba330d, 0xcb380c},
+            {0xffa514, 0xffb019, 0xffba1e},
+            {0xffd339, 0xffe267, 0xffea86}
+    };
+
+    Material opticalSurface(BlockState state, BlockPos pos) {
+        if (!(state.getBlock() instanceof SolarPlasmaBlock) || !material.luminous) return material.withThermal(0);
+        int heat = state.getValue(SolarPlasmaBlock.HEAT);
+        int shade = Math.floorMod(state.getSeed(pos), 3);
+        return new Material(PLASMA[heat - 1][shade], 1, true, 0);
     }
 
     Material nozzleMaterial() {

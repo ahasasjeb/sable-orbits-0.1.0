@@ -6,6 +6,7 @@ import lvjia.nadir.universe.OrbitMath;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3d;
+import org.joml.Vector3f;
 
 import static lvjia.nadir.universe.Celestial.*;
 
@@ -70,10 +71,20 @@ public final class Atmosphere {
      * Map the entire column down to the compact core onto the pressure knots. */
     public static Sample terrain(Celestial body, double altitude) {
         if (altitude < 0 && giant(body)) {
-            double thickness = body.width() / 2 - body.solidRadius();
-            return interior(body, -altitude * (64 - CORE_Y) / thickness);
+            return interior(body, -altitude / terrainScale(body));
         }
         return atAltitude(body, altitude * TERRAIN_KM);
+    }
+
+    private static double terrainScale(Celestial body) {
+        return (body.width() / 2 - body.solidRadius()) / (double) (64 - CORE_Y);
+    }
+
+    static double cloudDepth(Celestial body, Layer layer) {
+        for (Depth knot : iceGiant(body) ? ICE : GAS) {
+            if (knot.layer == layer) return Math.ceil(knot.blocks * terrainScale(body));
+        }
+        throw new IllegalArgumentException("No cloud deck for " + layer);
     }
 
     public static double hazeHeight(Celestial body, boolean terrain) {
@@ -86,6 +97,27 @@ public final class Atmosphere {
             case TITAN, VENUS -> 5;
             default -> Math.min(2, profile.hazeKm / TERRAIN_KM);
         };
+    }
+
+    /** Shared by both projections. Only the exit faces of each layer are
+     * drawn, so opaque terrain and the main cloud deck mask the centre. */
+    public record Limb(double half, double height, int bands, int color, double opacity) {
+        public double radius(int band) { return half + height * band / bands; }
+
+        public int alpha(int band, int corner, Vector3f light) {
+            int x = (corner & 1) * 2 - 1, y = (corner & 2) - 1, z = (corner & 4) / 2 - 1;
+            double sun = Math.clamp(.55 + .58 * light.dot(x, y, z), .12, 1);
+            return (int) Math.round(480 * opacity * (1 - (double) band / bands) * sun / bands);
+        }
+    }
+
+    public static Limb limb(Celestial type, boolean terrain, double distance, double focalPixels) {
+        double height = hazeHeight(type, terrain);
+        double side = terrain ? type.width() : type.side;
+        if (height <= 0 || side * focalPixels < 10 * distance) return null;
+        var air = atAltitude(type, 0);
+        int bands = Math.clamp((int) Math.ceil(height * focalPixels / distance), 4, 24);
+        return new Limb(side * .5, height, bands, air.skyColor(), air.opacity());
     }
 
     public static Sample atAltitude(Celestial body, double km) {

@@ -488,12 +488,16 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
             if (type.fragment()) continue;
             double distance = lens.distance(entry);
             double radius = SkyProjection.extent(entry, distance);
-            if (type == SATELLITE && distance > FRAGMENT_DETAIL_RANGE
-                    || type != SATELLITE && lens.unresolved(entry, distance)) {
+            boolean unresolved = type == SATELLITE ? distance > FRAGMENT_DETAIL_RANGE : lens.unresolved(entry, distance);
+            if (unresolved) {
                 if (sun != null) point(glow, lens, entry, distance, sun, daylight);
-            } else if (type == SUN && distance > entry.side() * .9 && lens.visible(entry, distance, radius * 3)) {
+            }
+            if (type == SUN && distance > entry.side() * .9 && lens.visible(entry, distance, radius * 3)) {
                 Matrix4f transform = lens.relative(entry, distance, radius).rotate(lens.billboard);
-                halo(glow, transform, type, SkyProjection.width(entry, distance));
+                // The photosphere shrinks below a pixel in the outer system.
+                // Keep its glare recognisable even at low screen resolutions.
+                double diameter = Math.max(SkyProjection.width(entry, distance), 2 * distance / lens.focalPixels);
+                halo(glow, transform, type, diameter, daylight);
             }
         }
         var data = glow.build();
@@ -560,7 +564,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
                     lens.eye.y - body.center().y, lens.eye.z - body.center().z) / (lightDistance * distance);
             double magnitude = SkyProjection.magnitude(body.type(), lightDistance, distance, cosine);
             alpha = (float) Math.clamp((7 - magnitude) / 8, 0, 1);
-            if (body.type() != SUN) alpha *= 1 - (body.type() == MOON ? .55f : .9f) * daylight;
+            if (body.type() != SUN) alpha *= 1 - (body.type() == MOON ? .55f : .8f) * daylight;
             rgb = orbitColor(body.type());
         }
         if (alpha < 0.04f) return;
@@ -740,14 +744,17 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         static int tint(boolean star, int band) { return COLORS[star ? 1 : 0][band]; }
     }
 
-    private static void halo(BufferBuilder mesh, Matrix4f matrix, Celestial type, double side) {
+    private static void halo(BufferBuilder mesh, Matrix4f matrix, Celestial type, double side, float daylight) {
         boolean star = type == SUN;
         float half = (float) (side * 0.5);
+        // Forward scattering widens the glow in a bright atmosphere while
+        // preserving the angular width and depth of the actual photosphere.
+        float spread = star ? .36f + daylight : .1f;
         for (int i = 0; i < Halo.SEGMENTS; i++) {
             float radius = half;
             int tint = Halo.tint(star, 0);
             for (int band = 1; band <= Halo.BANDS; band++) {
-                float outer = half * (1 + band * (star ? 0.36f : 0.1f));
+                float outer = half * (1 + band * spread);
                 int edge = Halo.tint(star, band);
                 radial(mesh, matrix, i, radius, tint);
                 radial(mesh, matrix, i + 1, radius, tint);

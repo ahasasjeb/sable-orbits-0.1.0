@@ -1,6 +1,5 @@
 -- engine [id-or-alias] [power] [ticks] [new-alias]
 local name, power, ticks, alias = ...
-if name then name = name:lower() end
 if name then
   if name == "" then error("请输入推进器 ID 或别名") end
   name = name:lower()

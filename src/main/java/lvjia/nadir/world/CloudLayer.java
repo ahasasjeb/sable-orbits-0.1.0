@@ -21,15 +21,18 @@ public record CloudLayer(int row, double blocks, double km, int periodTicks, flo
             MARS, List.of(new CloudLayer(3, 1.4, 25, 28000, .56f)),
             TITAN, List.of(new CloudLayer(4, 1.5, 60, 50000, .84f),
                     new CloudLayer(9, 3, 135, 28000, .33f)),
-            JUPITER, giant(5, 42000, 35, .42f),
-            SATURN, giant(6, 31000, 75, .28f),
-            URANUS, giant(7, -55000, 36, .16f),
-            NEPTUNE, giant(8, 24000, 25, .65f)
+            JUPITER, giant(JUPITER, 5, 42000, 35, .42f),
+            SATURN, giant(SATURN, 6, 31000, 75, .28f),
+            URANUS, giant(URANUS, 7, -55000, 36, .16f),
+            NEPTUNE, giant(NEPTUNE, 8, 24000, 25, .65f)
     );
 
-    private static List<CloudLayer> giant(int row, int period, double scale, float wisps) {
-        return List.of(new CloudLayer(row, -9, -2 * scale, period * 2, 1),
-                new CloudLayer(row, -4, -scale, -period, 1),
+    private static List<CloudLayer> giant(Celestial body, int row, int period, double scale, float wisps) {
+        int sulfides = body == JUPITER || body == SATURN ? 10 : 11;
+        double waterDepth = Atmosphere.cloudDepth(body, Atmosphere.Layer.WATER_CLOUD);
+        double sulfideDepth = Atmosphere.cloudDepth(body, Atmosphere.Layer.SULFIDE_CLOUD);
+        return List.of(new CloudLayer(12, -waterDepth, -2 * scale, period * 2, 1),
+                new CloudLayer(sulfides, -sulfideDepth, -scale, -period, 1),
                 new CloudLayer(row, 0, 0, period, 1),
                 new CloudLayer(9, 2.4, scale, period / 3, wisps));
     }
@@ -74,7 +77,7 @@ public record CloudLayer(int row, double blocks, double km, int periodTicks, flo
         return result;
     }
 
-    private static int facing(Vector3d eye, double radius) {
+    public static int facing(Vector3d eye, double radius) {
         int faces = 0;
         if (eye.z > radius) faces |= 1;
         if (eye.x > radius) faces |= 2;

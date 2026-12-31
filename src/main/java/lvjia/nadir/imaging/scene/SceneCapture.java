@@ -11,7 +11,6 @@ import lvjia.nadir.universe.Fragments;
 import lvjia.nadir.universe.OrbitalSpace;
 import lvjia.nadir.universe.SolarSystem;
 import lvjia.nadir.world.Atmosphere;
-import lvjia.nadir.world.CloudLayer;
 import lvjia.nadir.world.PlanetaryWorld;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -141,7 +140,12 @@ public final class SceneCapture {
             if (type != null && type.side > 0) {
                 var center = Celestial.center(body, body.logicalPose());
                 double side = planetary ? type.width() : type.side;
-                double optical = type.opticalWidth(side, eye.distance(center));
+                double distance = eye.distance(center);
+                double optical = type.opticalWidth(side, distance);
+                if (type == Celestial.SUN) {
+                    budget.add(448);
+                    PlanetOptics.corona(view, center, optical, distance, fixed);
+                }
                 if ((!planetary || optical > side) && !Atmosphere.giant(type)) {
                     var half = pose.half(optical * .5, optical * .5, optical * .5);
                     if (view.visible(center, half.length())) {
@@ -150,14 +154,10 @@ public final class SceneCapture {
                     }
                     if (planetary) continue;
                 }
-                if (!CloudLayer.of(type).isEmpty()) {
-                    var localEye = pose.rotation.transformInverse(eye.sub(center, new Vector3d())).div(pose.scale);
-                    for (var layer : CloudLayer.visible(type, planetary, localEye, level.getGameTime())) {
-                        var half = pose.half(layer.radius(), layer.radius(), layer.radius());
-                        if (!view.visible(center, half.length())) continue;
-                        budget.add(448);
-                        fixed.add(new CameraFrame.Cube(center, pose.rotation, half, layer));
-                    }
+                if (sunlight != null && Atmosphere.hazeHeight(type, planetary) > 0) {
+                    int start = fixed.size();
+                    PlanetOptics.atmosphere(view, pose, type, planetary, eye, center, sunlight, level.getGameTime(), fixed);
+                    budget.add(512L * (fixed.size() - start));
                 }
             }
             var kit = type == Celestial.SATELLITE ? body.getPlot().getCenterBlock() : null;

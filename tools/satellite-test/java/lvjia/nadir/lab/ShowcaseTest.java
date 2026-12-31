@@ -9,7 +9,7 @@ import java.io.IOException;
 
 /** Exercise the released demo programs in two real CC computers on different dimensions. */
 public final class ShowcaseTest {
-    public static void run(GameTestHelper h, ServerLevel space, BlockPos anchor) {
+    public static void run(GameTestHelper h, ServerLevel space, BlockPos anchor, Runnable complete) {
         var base = h.absolutePos(new BlockPos(5, 8, 5));
         ShowcaseLab.Stations stations;
         try {
@@ -18,15 +18,22 @@ public final class ShowcaseTest {
             throw new IllegalStateException(e);
         }
         var engine = (ThrusterEntity) h.getLevel().getBlockEntity(base.above(2).east());
-        h.runAfterDelay(100, () -> stations.ground().queueEvent("char", new Object[]{"1"}));
-        h.runAfterDelay(150, () -> stations.ground().queueEvent("char", new Object[]{"7"}));
-        h.runAfterDelay(163, () -> h.assertTrue(engine.output() == 30, "Demo pulse did not run"));
-        h.runAfterDelay(210, () -> {
-            System.out.println("FLIGHT_LAB onboard=" + stations.flight().getLabel()
-                    + " ground=" + stations.ground().getLabel() + " output=" + engine.output());
-            h.assertTrue("Lab satellite".equals(stations.flight().getLabel()), "Demo satellite did not start");
-            h.assertTrue("Lab linked".equals(stations.ground().getLabel()), "Demo status request failed");
-            h.assertTrue(engine.output() == 0, "Demo pulse did not stop");
-        });
+        // Key 7 cancels the pending status request. Wait for the real radio
+        // reply before testing the pulse, even if CC boots under render load.
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertTrue("Lab satellite".equals(stations.flight().getLabel()),
+                        "Demo satellite did not start"))
+                .thenWaitUntil(() -> {
+                    if ("Lab linked".equals(stations.ground().getLabel())) return;
+                    if (h.getTick() % 100 == 0) stations.ground().queueEvent("char", new Object[]{"1"});
+                    h.fail("Waiting for demo status reply");
+                })
+                .thenExecute(() -> stations.ground().queueEvent("char", new Object[]{"7"}))
+                .thenWaitUntil(() -> h.assertTrue(engine.output() == 30, "Demo pulse did not run"))
+                .thenExecuteAfter(22, () -> {
+                    h.assertTrue(engine.output() == 0, "Demo pulse did not stop");
+                    System.out.println("FLIGHT_LAB linked, 30% pulse and stop verified");
+                    complete.run();
+                });
     }
 }

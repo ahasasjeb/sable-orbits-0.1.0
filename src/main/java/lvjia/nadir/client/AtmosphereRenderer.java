@@ -36,7 +36,7 @@ final class AtmosphereRenderer {
     private static ShaderInstance shader;
     private final Entry body;
     private final double distance;
-    private final double haze;
+    private final Atmosphere.Limb limb;
     private final Matrix4f transform;
     private final Vector3d eye;
     private final Vector3f light;
@@ -54,7 +54,7 @@ final class AtmosphereRenderer {
         this.body = body;
         this.distance = distance;
         boolean terrain = body.mass() > 0;
-        haze = Atmosphere.hazeHeight(body.type(), terrain);
+        limb = Atmosphere.limb(body.type(), terrain, distance, lens.focalPixels);
         double scale = tracked ? 1 : lens.scale(distance, SkyProjection.extent(body, distance));
         transform = lens.transform(body, scale).rotate(body.rotation());
         eye = body.rotation().transformInverse(new Vector3d(lens.eye.x, lens.eye.y, lens.eye.z).sub(body.center()));
@@ -77,7 +77,7 @@ final class AtmosphereRenderer {
         var glow = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         for (var sky : skies) {
             if (sky.body.type() == Celestial.SATURN) SaturnRings.draw(glow, lens, sky.body, sun, tracked);
-            if (sky.body.side() * lens.focalPixels >= 10 * sky.distance) sky.limb(glow, lens.focalPixels);
+            if (sky.limb != null) sky.limb(glow);
         }
         var data = glow.build();
         if (data != null) BufferUploader.drawWithShader(data);
@@ -113,25 +113,17 @@ final class AtmosphereRenderer {
     }
 
     // Exit surfaces are depth-tested against terrain, leaving a sunlit rim.
-    private void limb(BufferBuilder mesh, double focalPixels) {
-        double half = body.side() * .5;
-        double altitude = Math.abs(eye.get(eye.maxComponent())) - half;
-        if (altitude <= 0) return;
-        var air = Atmosphere.atAltitude(body.type(), 0);
-        int bands = Math.clamp((int) Math.ceil(haze * focalPixels / distance), 4, 24);
-        for (int band = 1; band <= bands; band++) {
-            double height = haze * band / bands;
-            if (altitude <= height) break;
-            float radius = (float) (half + height);
-            double density = 480 * air.opacity() * (1 - height / haze) / bands;
+    private void limb(BufferBuilder mesh) {
+        for (int band = 1; band < limb.bands(); band++) {
+            float radius = (float) limb.radius(band);
+            if (Math.abs(eye.get(eye.maxComponent())) <= radius) break;
+            int exits = ~CloudLayer.facing(eye, radius);
             for (int face = 0; face < 6; face++) {
-                Vector3f normal = SpaceRenderer.NORMALS[face];
-                if (eye.dot(normal.x, normal.y, normal.z) >= radius) continue;
+                if ((exits & 1 << face) == 0) continue;
                 for (int corner : SpaceRenderer.CORNERS[face]) {
                     int x = (corner & 1) * 2 - 1, y = (corner & 2) - 1, z = (corner & 4) / 2 - 1;
-                    double sun = Math.clamp(.55 + .58 * light.dot(x, y, z), .12, 1);
-                    int alpha = (int) Math.round(density * sun);
-                    mesh.addVertex(transform, x * radius, y * radius, z * radius).setColor(air.skyColor() | alpha << 24);
+                    int alpha = limb.alpha(band, corner, light);
+                    mesh.addVertex(transform, x * radius, y * radius, z * radius).setColor(limb.color() | alpha << 24);
                 }
             }
         }
