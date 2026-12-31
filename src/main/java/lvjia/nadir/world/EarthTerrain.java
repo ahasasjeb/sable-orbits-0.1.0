@@ -50,7 +50,7 @@ import java.util.concurrent.CompletableFuture;
 /** A contiguous 3 by 2 sheet of ordinary seeded Overworld chunks, folded once
  * into the six sides of one plot. No surface lookup ever generates a chunk. */
 public final class EarthTerrain {
-    static final int RELIEF = 18;
+    public static final int RELIEF = 18;
     private static final int RADIUS = Celestial.EARTH.width() / 2;
     private static final int TILE = (2 * RADIUS + 16) & ~15;
     private static final int HALF_CHUNKS = TILE / 32;

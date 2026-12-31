@@ -1,17 +1,26 @@
 package lvjia.nadir.fleet;
 
+import dan200.computercraft.api.peripheral.PeripheralCapability;
 import dan200.computercraft.shared.computer.blocks.AbstractComputerBlockEntity;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.ticket.SubLevelLoadingTicketType;
+import lvjia.nadir.gravity.GravityGenerator;
+import lvjia.nadir.imaging.device.CameraBlock;
+import lvjia.nadir.imaging.device.CameraEntity;
 import lvjia.nadir.test.TerminalText;
 import lvjia.nadir.thruster.ThrusterEntity;
 import lvjia.nadir.universe.SolarSystem;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Unit;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
 
@@ -32,9 +41,10 @@ public final class FleetTest {
         container.addForceLoadTicket(ship, SubLevelLoadingTicketType.COMMAND_FORCED, Unit.INSTANCE);
         var route = Fleet.get(space).route(ship);
         if (allSizes) h.assertTrue(route.size() == FleetRoute.Size.values()[id - 1], "Missing ship size " + id);
+        FleetExposure.ifRequested(h, space, container, solar, ship, route);
         var console = ship.getPlot().getCenterBlock();
         var computer = (AbstractComputerBlockEntity) space.getBlockEntity(console);
-        var barrel = (BarrelBlockEntity) space.getBlockEntity(console.offset(FleetHull.BUNKER));
+        var barrel = (BarrelBlockEntity) space.getBlockEntity(FleetHull.bunker(console, route.size()));
         // No player tracks this area. ServerLevel.getEntities excludes entities in hidden chunks.
         var manifest = ship.getUserDataTag();
         var pilot = manifest.hasUUID(FleetHull.PILOT) ? manifest.getUUID(FleetHull.PILOT) : null;
@@ -49,6 +59,7 @@ public final class FleetTest {
             }
         }
         h.runAfterDelay(210, () -> {
+            checkInterior(h, space, console, route.size());
             var cc = computer.getServerComputer();
             if ((allSizes || testRefuel) && cc != null) {
                 var term = cc.getTerminalState().create();
@@ -83,5 +94,39 @@ public final class FleetTest {
             h.assertTrue(powered == 6 && lava < initial + used * 1000, "CC pilot failed to burn lava");
             container.removeForceLoadTicket(ship, SubLevelLoadingTicketType.COMMAND_FORCED, Unit.INSTANCE);
         });
+    }
+
+    private static void checkInterior(GameTestHelper h, ServerLevel space, BlockPos console, FleetRoute.Size size) {
+        var plan = HullBlueprint.read(size.name().toLowerCase(java.util.Locale.ROOT));
+        var hull = size.name() + ": ";
+        var gravity = (GravityGenerator) space.getBlockEntity(console.offset(0, -1, -1));
+        h.assertTrue(gravity != null, hull + "missing gravity generator");
+        int room = java.util.BitSet.valueOf(gravity.getUpdateTag(space.registryAccess()).getLongArray("Room")).cardinality();
+        h.assertTrue(room > 10, hull + "pressure scan leaked into space or outlet was blocked");
+        var door = space.getBlockState(console.south(size.halfLength));
+        h.assertTrue(door.is(Blocks.SPRUCE_DOOR) && !door.getValue(DoorBlock.OPEN), hull + "aft hatch");
+        for (var cell : plan.cells) {
+            var pos = console.offset(cell.x(), cell.y(), cell.z());
+            if (cell.part() == 'w') h.assertTrue(space.getBlockState(pos).getValue(BlockStateProperties.WATERLOGGED),
+                    hull + "missing covered reservoir");
+            if (cell.part() == 'f') {
+                h.assertTrue(space.getBlockState(pos).is(Blocks.FARMLAND)
+                        && space.getBlockState(pos.above()).getBlock() instanceof CropBlock, hull + "greenhouse");
+            }
+        }
+        for (var face : Direction.values()) {
+            var exhaust = FleetHull.nozzle(console, size, face).relative(face);
+            h.assertTrue(space.isEmptyBlock(exhaust), hull + "obstructed exhaust " + face);
+        }
+        if (size == FleetRoute.Size.SCOUT) {
+            var peripheral = space.getCapability(PeripheralCapability.get(), console.below(), Direction.UP);
+            h.assertTrue(peripheral != null && peripheral.getType().equals("orbit_camera"),
+                    hull + "navigation computer cannot see the camera on its bottom face");
+            h.assertTrue(space.getBlockEntity(console.below()) instanceof CameraEntity camera
+                    && camera.id().startsWith("#cam-")
+                    && camera.getBlockState().getValue(CameraBlock.FACING) == Direction.DOWN
+                    && space.isEmptyBlock(console.below(2)), hull + "belly camera not accessible from bridge");
+        }
+        System.out.println("FLEET_CABIN " + size + " voxels=" + plan.cells.size() + " sealed=" + room);
     }
 }

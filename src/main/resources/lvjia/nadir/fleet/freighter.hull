@@ -1,0 +1,117 @@
+; FREIGHTER | north (bow) is the first row; east is right.
+; @ deckY firstX firstZ; dots are empty. See FleetHull for the material / equipment key.
+
+@ -3 1 2
+D
+
+@ -2 -2 -5
+k...
+k...
+k...
+k...
+kk..
+k...
+k...
+k..J
+k...
+
+@ -1 -7 -7
+.....kkkkk.....
+....kpppppk....
+kk..kfppppk..kk
+kkkkpfpppppkkkk
+kkekpfpppppkekk
+kk.kpfpppppk.kk
+...kpfwGpppk...
+...kpfpppppk...
+...kpfpppppk...
+kk.kpfpppppk.kk
+kkekpfpppppkekk
+kk.kpppppppk.kk
+kk..kpppppk..kk
+.....kpppk.....
+.....kkkkk.....
+
+@ 0 -7 -9
+......N........
+......J........
+.....aaaaa.....
+....a.....a....
+dd..a1....a..dd
+aada.2...u.adaa
+aa.a.3..l.Aa.aa
+dd.a.1..csBa.dd
+...a.2...mBa...
+...a.3.C.v.a...
+WJka.1.P.s.akJE
+dd.a.2K....a.dd
+aada.3...n.adaa
+aa.a..s...ja.aa
+dd..a...L.a..dd
+.....a...a.....
+.....akHka.....
+......J........
+......S........
+
+@ 1 -7 -7
+.....b*b*b.....
+....b.....b....
+dd..b.....b..dd
+rr.b.......b.rr
+ii.b.......b.ii
+dd.b.......b.dd
+...b.......b...
+...i.......i...
+...b.......b...
+dd.b.......b.dd
+rr.i.......i.rr
+ii.b.......b.ii
+dd..b.....b..dd
+.....i...i.....
+.....iihii.....
+
+@ 2 -4 -7
+..qbbbq..
+.qb...bq.
+.qb...bq.
+qqb...bqq
+qqb...bqq
+qqb...bqq
+qqb...bqq
+qqi...iqq
+aqi...iqa
+aqi...iqa
+aqi...iqa
+aqi...iqa
+.aiiiiia.
+..aqkqa..
+..aqqqa..
+
+@ 3 -2 -7
+.qqq.
+qqqqq
+bbbbb
+b...b
+bbbbb
+gqqqa
+gqqqa
+g*qqa
+gqkka
+gqkqa
+g*kkq
+qakka
+qqkqq
+
+@ 4 -2 -5
+gbbbb
+g*bbb
+gakka
+.....
+.....
+.....
+...d.
+..eJe
+...e.
+
+@ 5 1 2
+U
