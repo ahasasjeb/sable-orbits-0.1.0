@@ -51,8 +51,9 @@ public final class OrbitDemo {
         radius = minR = maxR = relative.length();
         prevAngle = Math.atan2(relative.z, relative.x);
         initialBarycenter = pa.mul(mA, new Vector3d()).fma(mB,pb).div(mA+mB);
-        Vector3d tangent = relative.cross(new Vector3d(0,1,0),new Vector3d())
-                .normalize(OrbitMath.circularRelativeSpeed(relative.lengthSquared(),mA,mB,OrbitMath.G));
+        double eccentricity = .015;
+        double pericenterSpeed = Math.sqrt(OrbitMath.G * (mA + mB) * (1 + eccentricity) / radius);
+        Vector3d tangent = relative.cross(new Vector3d(0, 1, 0), new Vector3d()).normalize(pericenterSpeed);
         setVelocity(system.getPhysicsHandle(a), tangent.mul(-mB/(mA+mB),new Vector3d()));
         setVelocity(system.getPhysicsHandle(b), tangent.mul( mA/(mA+mB),new Vector3d()));
         started = true;

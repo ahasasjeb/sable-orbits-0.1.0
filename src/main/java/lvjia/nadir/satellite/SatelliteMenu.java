@@ -2,7 +2,6 @@ package lvjia.nadir.satellite;
 
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
-import lvjia.nadir.Nadir;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.SolarSystem;
 import net.minecraft.core.BlockPos;
@@ -30,11 +29,11 @@ final class SatelliteMenu extends AbstractContainerMenu {
     private final BlockPos pos;
     private final List<SolarSystem.Target> targets;
     private int selection;
-    private int radius;
+    private double radius;
     private int phase;
     private boolean editedPhase;
 
-    final DataSlot type, number, distance, angle, massLow, massHigh, charge;
+    final DataSlot type, number, distance, fraction, angle, massLow, massHigh, charge;
 
     SatelliteMenu(int id, Inventory inventory) {
         this(id, null, null, null);
@@ -54,7 +53,8 @@ final class SatelliteMenu extends AbstractContainerMenu {
         }
         type = field(() -> targets.isEmpty() ? -1 : targets.get(selection).type().ordinal());
         number = field(() -> selection + 1);
-        distance = field(() -> radius);
+        distance = field(() -> (int) radius);
+        fraction = field(() -> (int) Math.round((radius - (int) radius) * 1000));
         angle = field(this::degrees);
         charge = field(() -> (int) (100 * solar.flight.power.charge / PowerBus.CAPACITY));
         massLow = field(() -> mass() & 0xffff);
@@ -109,29 +109,42 @@ final class SatelliteMenu extends AbstractContainerMenu {
                 editedPhase = true;
             }
             case APPLY -> {
+                if (solar.flight.onMission()) {
+                    player.displayClientMessage(solar.flight.landing().status(), true);
+                    return false;
+                }
                 if (!solar.available(SubLevelContainer.getContainer(body.getLevel()), target)) {
                     player.displayClientMessage(Component.translatable("satellite.unavailable"), true);
                     return false;
                 }
                 if (!target.id().equals(solar.flight.target) || radius != solar.flight.radius || editedPhase
                         || !"orbit".equals(solar.flight.mission) || !"level".equals(solar.flight.attitude)
-                        || solar.flight.eccentricity != 0 || solar.flight.inclination != 0 || solar.flight.node != 0
                         || !solar.flight.avoid) {
                     if (!solar.flight.spend(12)) {
                         player.displayClientMessage(Component.translatable("satellite.empty"), true);
                         return false;
                     }
-                    var center = Nadir.center(body);
+                    var center = body.logicalPose().position();
                     player.level().playSound(null, center.x, center.y, center.z,
                             SatelliteSounds.BURN.get(), SoundSource.BLOCKS, 0.55f, 1);
+                    double e = solar.flight.eccentricity;
+                    double inclination = solar.flight.inclination;
+                    double node = solar.flight.node;
+                    boolean sameTarget = target.id().equals(solar.flight.target);
                     solar.flight.configure(target.id(), radius, editedPhase ? Math.toRadians(phase) : solar.flight.phase);
+                    if (sameTarget) {
+                        solar.flight.inclination = inclination;
+                        solar.flight.node = node;
+                        solar.flight.eccentricity = Math.min(e, 1 - target.minimum() / radius);
+                    }
                 }
                 player.playNotifySound(SatelliteSounds.CONFIRM.get(), SoundSource.PLAYERS, 0.42f, 1);
                 player.closeContainer();
                 return true;
             }
         }
-        radius = Math.clamp(radius, targets.get(selection).minimum(), StationKeeping.MAX_RADIUS);
+        double minimum = targets.get(selection).minimum() / (1 - StationKeeping.DEFAULT_ECCENTRICITY);
+        radius = Math.clamp(radius, Math.ceil(minimum), StationKeeping.MAX_RADIUS);
         return true;
     }
 

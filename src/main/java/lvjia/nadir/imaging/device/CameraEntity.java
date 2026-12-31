@@ -84,7 +84,7 @@ public final class CameraEntity extends BlockEntity {
         var server = requireAttached();
         var device = claim(server);
         var pose = CameraPose.of(server, worldPosition, getBlockState().getValue(CameraBlock.FACING), yaw, pitch, roll);
-        int id = device.camera.capture(server, pose.eye(), pose.rotation(), band, w, h, fov);
+        int id = device.camera.capture(server, pose, band, w, h, fov);
         CameraRegistry.get(server).accepted(device, id);
         return id;
     }
@@ -98,6 +98,7 @@ public final class CameraEntity extends BlockEntity {
         var pose = CameraPose.of(server, worldPosition, facing, yaw, pitch, roll);
         var q = pose.rotation();
         return Map.of("id", device.id(), "dimension", server.dimension().location().toString(),
+                "orbital", pose.orbital(),
                 "facing", facing.getName(), "tick", server.getGameTime(), "eye", vector(pose.eye()),
                 "forward", vector(q.transform(new Vector3d(0, 0, -1))),
                 "up", vector(q.transform(new Vector3d(0, 1, 0))),

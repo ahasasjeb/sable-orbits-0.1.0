@@ -1,0 +1,34 @@
+// Exercise the shipping preset in a disposable dedicated server.
+allprojects {
+    layout.buildDirectory = 'build/planet-test'
+    afterEvaluate {
+        sourceSets.main.java.srcDir 'tools/planet-test/java'
+        def game = layout.buildDirectory.dir("world-" + UUID.randomUUID())
+        neoForge.runs.server.gameDirectory.set(game)
+        neoForge.runs.server.jvmArgument '-Xmx3G'
+        neoForge.runs.server.jvmArgument '-XX:ActiveProcessorCount=6'
+        def cleanWorld = tasks.register('cleanPlanetWorld', Delete) { delete game }
+        tasks.named('runServer').configure {
+            finalizedBy cleanWorld
+            doLast {
+                def log = new File(game.get().asFile, 'logs/latest.log')
+                if (!log.text.contains('PLANETS_COMPLETE')) throw new GradleException('Planet smoke test failed')
+            }
+            doFirst {
+                def dir = game.get().asFile
+                dir.mkdirs()
+                new File(dir, 'config').mkdirs()
+                new File(dir, 'config/fml.toml').text = 'versionCheck=false\nmaxThreads=4\n'
+                new File(dir, 'server.properties').text = """level-type=sable_orbits:planetary
+level-seed=12619
+server-ip=127.0.0.1
+server-port=0
+view-distance=3
+simulation-distance=3
+max-tick-time=180000
+sync-chunk-writes=false
+"""
+            }
+        }
+    }
+}

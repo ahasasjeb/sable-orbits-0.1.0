@@ -21,8 +21,7 @@ public final class Gravity {
         final double mass;
         final double radius;
         final Node left, right;
-        final Celestial localSource;
-        final boolean planet, satellite;
+        final boolean satellite;
 
         Node(ServerSubLevel body, double mass, Vector3d center, Celestial type) {
             this.body = body;
@@ -31,20 +30,18 @@ public final class Gravity {
             radius = 0;
             left = right = null;
             satellite = type == Celestial.SATELLITE;
-            planet = type != null && type.side > 0;
-            localSource = type != null && type.localGravity(0) != 0 ? type : null;
         }
 
         Node(Node left, Node right) {
             this.left = left;
             this.right = right;
             body = null;
-            localSource = null;
             satellite = false;
-            planet = left.planet;
             mass = left.mass + right.mass;
             center = left.center.lerp(right.center, right.mass / mass, new Vector3d());
-            radius = Math.max(center.distance(left.center) + left.radius, center.distance(right.center) + right.radius);
+            double dl = center.distance(left.center);
+            double dr = center.distance(right.center);
+            radius = Math.max(dl + left.radius, dr + right.radius);
         }
 
         void distribute() {
@@ -69,7 +66,7 @@ public final class Gravity {
         List<Node> nodes = new ArrayList<>(bodies.size());
         List<ServerSubLevel> fragments = new ArrayList<>();
         for (ServerSubLevel body : bodies) {
-            if (body.isRemoved() || body.getMassTracker().isInvalid()) continue;
+            if (body.isRemoved() || body.getMassTracker().isInvalid() || !OrbitalSpace.active(body)) continue;
             double mass = body.getMassTracker().getMass();
             if (!(mass > 0 && Double.isFinite(mass))) continue;
             Celestial type = solar == null ? null : solar.typeOf(body);
@@ -87,32 +84,7 @@ public final class Gravity {
                 for (int j = i + 1; j < nodes.size(); j++) pair(nodes.get(i), nodes.get(j));
             }
         } else {
-            // A group can only share one gravity constant. Keep massive presets
-            // separate from player builds and mineable bodies in the tree.
-            List<Node> planets = new ArrayList<>();
-            List<Node> others = new ArrayList<>();
-            for (Node node : nodes) (node.planet ? planets : others).add(node);
-            if (planets.isEmpty() || others.isEmpty()) {
-                build(nodes).distribute();
-            } else {
-                Node large = build(planets);
-                Node small = build(others);
-                pair(large, small);
-                large.distribute();
-                small.distribute();
-            }
-        }
-        for (Node host : nodes) {
-            if (host.localSource == null) continue;
-            for (Node neighbor : nodes) {
-                double r2 = host.center.distanceSquared(neighbor.center);
-                double local = host.localSource.localGravity(r2);
-                if (local == 0 || r2 < 1e-12) continue;
-                neighbor.center.sub(host.center, delta);
-                delta.mul(OrbitMath.impulseFactor(r2, host.mass, neighbor.mass, dt, local));
-                host.impulse.add(delta);
-                neighbor.impulse.sub(delta);
-            }
+            build(nodes).distribute();
         }
         for (Node node : nodes) {
             if (node.satellite)
@@ -124,6 +96,7 @@ public final class Gravity {
         for (ServerSubLevel body : fragments) {
             double mass = body.getMassTracker().getMass();
             body.logicalPose().transformPosition(center.set(body.getMassTracker().getCenterOfMass()));
+            OrbitalSpace.global(body, center);
             testParticleKick(nodes, center, impulse.zero());
             apply(body, impulse.mul(mass), mass, pipeline, solar);
         }
@@ -134,9 +107,7 @@ public final class Gravity {
             source.center.sub(position, delta);
             double r2 = delta.lengthSquared();
             if (!(r2 >= 1e-12 && Double.isFinite(r2))) continue;
-            double g = source.planet ? OrbitMath.PLANET_G : gravity;
-            if (source.localSource != null) g += source.localSource.localGravity(r2);
-            velocity.fma(dt * OrbitMath.testParticleFactor(r2, source.mass, g), delta);
+            velocity.fma(dt * OrbitMath.testParticleFactor(r2, source.mass, gravity), delta);
         }
     }
 
@@ -170,8 +141,8 @@ public final class Gravity {
         b.center.sub(a.center, delta);
         double r2 = delta.lengthSquared();
         double size = a.radius + b.radius;
-        if (size * size > 0.16 * r2) {
-            if (a.radius > b.radius) {
+        if ((a.left != null || b.left != null) && size * size > 0.01 * r2) {
+            if (b.left == null || a.left != null && a.radius > b.radius) {
                 pair(a.left, b);
                 pair(a.right, b);
             } else {
@@ -179,8 +150,7 @@ public final class Gravity {
                 pair(a, b.right);
             }
         } else if (r2 >= 1e-12 && Double.isFinite(r2)) {
-            double g = a.planet || b.planet ? OrbitMath.PLANET_G : gravity;
-            delta.mul(OrbitMath.impulseFactor(r2, a.mass, b.mass, dt, g));
+            delta.mul(OrbitMath.impulseFactor(r2, a.mass, b.mass, dt, gravity));
             a.impulse.add(delta);
             b.impulse.sub(delta);
         }

@@ -139,8 +139,9 @@ public final class FleetComputer implements ILuaAPI {
             for (var other : container.getAllSubLevels()) {
                 if (other == a.body || other.isRemoved() || (other == primary && mode.equals("impact"))) continue;
                 // Check the hull, not just its centre. A large build can extend inside the scan.
-                if (!other.boundingBox().intersects(center.x - 160, center.y - 160, center.z - 160,
-                        center.x + 160, center.y + 160, center.z + 160)) continue;
+                var local = a.body.logicalPose().position();
+                if (!other.boundingBox().intersects(local.x - 160, local.y - 160, local.z - 160,
+                        local.x + 160, local.y + 160, local.z + 160)) continue;
                 var contact = solar.contact(container, other.getUniqueId());
                 if (contact != null) sweep.check(contact.id(), contact.center(), contact.velocity(), contact.radius());
             }
@@ -151,7 +152,7 @@ public final class FleetComputer implements ILuaAPI {
         if (mode.equals("transfer")) {
             // Approach the near side of the destination orbit, then join it at the arrival angle.
             var relative = center.sub(target, new Vector3d()).rotateX(-route.tilt());
-            angle = Math.atan2(relative.z, relative.x);
+            angle = route.meanAtBearing(Math.atan2(relative.z, relative.x));
             target.add(route.offsetAt(angle));
         } else if (!mode.equals("impact")) {
             target.add(route.offsetAt(angle));

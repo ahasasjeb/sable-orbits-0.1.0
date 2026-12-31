@@ -3,18 +3,23 @@ package lvjia.nadir.gravity;
 import com.mojang.serialization.Codec;
 import dev.ryanhcode.sable.Sable;
 import lvjia.nadir.Nadir;
+import lvjia.nadir.network.SystemSnapshot;
+import lvjia.nadir.world.PlanetaryWorld;
+import lvjia.nadir.world.PlanetAtlas;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Supplier;
 
 /** Transient per-level chunk index, updated by loaded generators on both logical sides. */
@@ -29,6 +34,16 @@ public final class GravityFields {
 
     private final Long2ObjectOpenHashMap<ArrayList<GravityGenerator>> columns = new Long2ObjectOpenHashMap<>();
     private GravityVolume scanner;
+    private List<SystemSnapshot.Entry> planets = List.of();
+
+    public static void setOrbit(Level level, SystemSnapshot snapshot) {
+        level.getData(INDEX).planets = snapshot.entries().stream().filter(entry -> entry.mass() > 0).toList();
+    }
+
+    public static List<SystemSnapshot.Entry> planets(Level level) {
+        var fields = level.getExistingDataOrNull(INDEX);
+        return fields == null ? List.of() : fields.planets;
+    }
 
     GravityVolume scanner() {
         if (scanner == null) scanner = new GravityVolume();
@@ -69,7 +84,7 @@ public final class GravityFields {
     }
 
     public static boolean vacuum(Entity entity) {
-        return Nadir.isSpace(entity.level()) && !active(entity);
+        return PlanetaryWorld.inOrbit(entity) && !active(entity) && PlanetAtlas.near(entity) == null;
     }
 
     public static void tickPlayer(Player player) {
@@ -101,7 +116,7 @@ public final class GravityFields {
         if (vanilla == 0) return 0;
         int percent = percent(entity);
         if (percent > 0) return vanilla * percent / 100;
-        return Nadir.isSpace(entity.level()) ? 0 : vanilla;
+        return PlanetaryWorld.inOrbit(entity) ? 0 : vanilla;
     }
 
     private static int percent(Entity entity) {

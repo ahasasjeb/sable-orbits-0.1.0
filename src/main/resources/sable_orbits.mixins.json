@@ -7,8 +7,10 @@
     "CameraChunkAccess", "FragmentPlotMixin", "RadioMixin", "OrbitLoadMixin", "OrbitStorageMixin", "RingMassMixin", "SpaceChunkMixin",
     "SpaceEntityMixin", "SpaceLivingMixin", "SpacePlayerMixin", "SpaceStructureMixin",
     "SpaceItemMixin", "SpaceDragMixin", "SpaceInertiaMixin", "SpaceHookMixin",
-    "SpaceBoatMixin", "SpaceCartMixin", "WaterSourceMixin", "WaterFlowMixin"
+    "SpaceBoatMixin", "SpaceCartMixin", "PlanetPhysicsMixin", "PlanetPressureMixin",
+    "PlanetLightMixin", "PlanetBurnMixin", "PlanetSensorMixin", "PlanetSandMixin", "PlanetWaterMixin",
+    "CoreMassMixin", "PlanetConnectivityMixin", "OrbitChunkTicketsMixin"
   ],
-  "client": ["SpaceFlightMixin", "TerminalWidgetMixin"],
+  "client": ["SpaceFlightMixin", "TerminalWidgetMixin", "PlanetPickMixin", "PlanetCameraMixin", "PlanetSkyMixin", "PlanetTimeMixin", "PlanetExposureMixin"],
   "injectors": { "defaultRequire": 1 }
 }

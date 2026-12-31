@@ -14,6 +14,7 @@ import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.universe.Celestial;
+import lvjia.nadir.universe.OrbitalSpace;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -124,7 +125,7 @@ public final class SatelliteRadio implements ILuaAPI, PacketReceiver, PacketSend
             return;
         }
         if (channels.isEmpty()) return;
-        var center = Nadir.center(craft);
+        var center = radioPosition(craft);
         position = new Vec3(center.x, center.y, center.z);
         if (wireless == null) {
             wireless = ComputerCraftAPI.getWirelessNetwork(level.getServer());
@@ -137,25 +138,34 @@ public final class SatelliteRadio implements ILuaAPI, PacketReceiver, PacketSend
         return Nadir.system(level, SubLevelContainer.getContainer(level)).computer(body.getUniqueId());
     }
 
+    private static Vector3d radioPosition(ServerSubLevel body) {
+        if (OrbitalSpace.active(body)) return Nadir.center(body);
+        var container = SubLevelContainer.getContainer(body.getLevel());
+        var contact = Nadir.system(body.getLevel(), container).contact(container, body.getUniqueId());
+        return contact == null ? Nadir.center(body) : contact.center();
+    }
+
     private static void validate(int channel) throws LuaException {
         if (channel < 0 || channel > 65535) throw new LuaException("Expected channel 0..65535");
     }
 
-    // A non-Space dimension communicates through the Earth-facing ground station.
+    // A surface antenna rotates and moves with its own face. Other dimensions
+    // route through the reference Earth station used by the flight lab.
     private static List<PowerBus> path(ServerSubLevel body, Level peerLevel, Vec3 peer, double cost) {
         ServerLevel space = body.getLevel();
         var container = SubLevelContainer.getContainer(space);
         var solar = Nadir.system(space, container);
-        var source = Nadir.center(body);
+        var source = radioPosition(body);
         Vector3d destination;
+        var location = peerLevel == space ? Sable.HELPER.projectOutOfSubLevel(space, peer) : peer;
         if (peerLevel == space) {
-            destination = new Vector3d(peer.x, peer.y, peer.z);
+            destination = new Vector3d(location.x, location.y, location.z);
             var plot = Sable.HELPER.getContaining(space, BlockPos.containing(peer));
-            if (plot != null) plot.logicalPose().transformPosition(destination);
+            if (plot != null) OrbitalSpace.global(plot, destination);
         } else {
             var earth = solar.find(container, Celestial.EARTH);
             if (earth == null) return null;
-            destination = Celestial.center(earth, earth.logicalPose(), Celestial.EARTH.side)
+            destination = Celestial.center(earth, earth.logicalPose())
                     .add(Celestial.EARTH.side * Math.sqrt(3) * 0.5 + 1, 0, 0);
         }
         solar.sight.sample(solar, container);
@@ -172,7 +182,7 @@ public final class SatelliteRadio implements ILuaAPI, PacketReceiver, PacketSend
             if (!radio.relay || radio.level != space) continue;
             var craft = OrbitComputers.onboard(radio.computer);
             if (craft == null || craft == body || !seen.add(craft.getUniqueId())) continue;
-            nodes.add(new RadioPath.Node(Nadir.center(craft), flight(craft).power));
+            nodes.add(new RadioPath.Node(radioPosition(craft), flight(craft).power));
         }
         return nodes;
     }
@@ -189,7 +199,8 @@ public final class SatelliteRadio implements ILuaAPI, PacketReceiver, PacketSend
     public final Map<String, Object> link() throws LuaException {
         var body = OrbitComputers.onboard(computer);
         if (body == null) throw new LuaException("Link telemetry requires a satellite");
-        var route = path(body, null, Vec3.ZERO, 0.5);
+        var ground = body.getLevel().getServer().overworld();
+        var route = path(body, ground, Vec3.atCenterOf(ground.getSharedSpawnPos()), 0.5);
         return Map.of("connected", route != null && flight(body).power.charge >= 1,
                 "relays", route == null ? -1 : route.size(), "range", RadioPath.RANGE, "repeater", relay);
     }
@@ -215,7 +226,7 @@ public final class SatelliteRadio implements ILuaAPI, PacketReceiver, PacketSend
             listener.computer.queueEvent("satcom_message", channel, reply, message, "link");
         }
         if (body != null) {
-            var center = Nadir.center(body);
+            var center = radioPosition(body);
             position = new Vec3(center.x, center.y, center.z);
             ComputerCraftAPI.getWirelessNetwork(level.getServer()).transmitInterdimensional(new Packet(channel, reply, message, this));
         }

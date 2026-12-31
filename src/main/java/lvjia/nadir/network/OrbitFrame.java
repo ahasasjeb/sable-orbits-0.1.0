@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.universe.BeltData;
 import lvjia.nadir.universe.Celestial;
+import lvjia.nadir.universe.OrbitalSpace;
 import lvjia.nadir.universe.SolarSystem;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -39,7 +40,11 @@ public record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
         }
     }
 
-    public record Body(Celestial type, double mass, Vector3d position, Vector3d velocity) {}
+    public record Body(Celestial type, double mass, Vector3d position, Vector3d velocity, Celestial primary) {
+        public Body(Celestial type, double mass, Vector3d position, Vector3d velocity) {
+            this(type, mass, position, velocity, type == null ? null : type.primary);
+        }
+    }
     private record Nearby(double distance, Celestial type, Vector3d position, ServerSubLevel body, BeltData.Rock rock) {}
 
     public static OrbitFrame capture(ServerSubLevelContainer container, SolarSystem solar, Vec3 viewer) {
@@ -48,7 +53,7 @@ public record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
         var structures = new PriorityQueue<ServerSubLevel>(Comparator.comparingDouble(b -> b.getMassTracker().getMass()));
         var fragments = new PriorityQueue<Nearby>(Comparator.comparingDouble(Nearby::distance).reversed());
         for (var body : container.getAllSubLevels()) {
-            if (body.isRemoved() || body.getMassTracker().isInvalid()) continue;
+            if (body.isRemoved() || body.getMassTracker().isInvalid() || !OrbitalSpace.active(body)) continue;
             double mass = body.getMassTracker().getMass();
             if (mass <= 0 || !Double.isFinite(mass)) continue;
             Celestial type = solar.typeOf(body);
@@ -63,19 +68,24 @@ public record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
             if (type.fragment()) {
                 addNearby(fragments, viewer, type, position, body, null);
             } else {
-                bodies.add(new Body(type, mass, position, pipeline.getLinearVelocity(body, new Vector3d())));
+                var primary = type.primary;
+                if (type == Celestial.SATELLITE && solar.flight.target() != null
+                        && container.getSubLevel(solar.flight.target()) instanceof ServerSubLevel host) {
+                    primary = solar.typeOf(host);
+                }
+                bodies.add(new Body(type, mass, position, OrbitalSpace.velocity(body, pipeline, new Vector3d()), primary));
             }
         }
         for (var body : structures) {
             bodies.add(new Body(null, body.getMassTracker().getMass(), Nadir.center(body),
-                    pipeline.getLinearVelocity(body, new Vector3d())));
+                    OrbitalSpace.velocity(body, pipeline, new Vector3d())));
         }
         for (var rock : solar.dormant()) {
             addNearby(fragments, viewer, rock.type(), rock.position(), null, rock);
         }
         for (Nearby fragment : fragments.stream().sorted(Comparator.comparingDouble(Nearby::distance)).toList()) {
             Vector3d velocity = fragment.body == null ? new Vector3d(fragment.rock.velocity())
-                    : pipeline.getLinearVelocity(fragment.body, new Vector3d());
+                    : OrbitalSpace.velocity(fragment.body, pipeline, new Vector3d());
             double mass = fragment.body != null && fragment.type.belt() ? fragment.body.getMassTracker().getMass() : 0;
             bodies.add(new Body(fragment.type, mass, new Vector3d(fragment.position), velocity));
         }
@@ -100,9 +110,10 @@ public record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
             out.writeDouble(body.position.x);
             out.writeDouble(body.position.y);
             out.writeDouble(body.position.z);
-            out.writeFloat((float) body.velocity.x);
-            out.writeFloat((float) body.velocity.y);
-            out.writeFloat((float) body.velocity.z);
+            out.writeDouble(body.velocity.x);
+            out.writeDouble(body.velocity.y);
+            out.writeDouble(body.velocity.z);
+            out.writeNullable(body.primary, (buffer, type) -> buffer.writeEnum(type));
         });
     }
 
@@ -110,7 +121,8 @@ public record OrbitFrame(List<Body> bodies) implements CustomPacketPayload {
         return new OrbitFrame(buf.readList(in -> new Body(
                 in.readNullable(buffer -> buffer.readEnum(Celestial.class)), in.readDouble(),
                 new Vector3d(in.readDouble(), in.readDouble(), in.readDouble()),
-                new Vector3d(in.readFloat(), in.readFloat(), in.readFloat()))));
+                new Vector3d(in.readDouble(), in.readDouble(), in.readDouble()),
+                in.readNullable(buffer -> buffer.readEnum(Celestial.class)))));
     }
 
     @Override

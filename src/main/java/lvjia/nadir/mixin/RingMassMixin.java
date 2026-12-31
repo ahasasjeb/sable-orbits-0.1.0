@@ -21,7 +21,7 @@ abstract class RingMassMixin {
         // Sable uses a cached chunk reader when rebuilding a body's mass from its plot.
         if (getter instanceof LevelAccelerator cached) getter = cached.getChunk(pos).getLevel();
         if (getter instanceof ServerLevel level) {
-            double mass = Nadir.naturalMass(level, pos, state, result.getReturnValueD());
+            double mass = Nadir.naturalMass(level, pos, state);
             if (mass > 0) result.setReturnValue(mass);
         }
     }

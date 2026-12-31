@@ -21,7 +21,7 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import java.util.UUID;
 
 final class WorkshopTest {
-    static void run(GameTestHelper h, ServerLevel level, ServerSubLevelContainer container, SolarSystem solar) {
+    static void run(GameTestHelper h, ServerLevel level, ServerSubLevelContainer container, SolarSystem solar, Runnable complete) {
         var overworld = h.getLevel();
         BlockPos tray = h.absolutePos(new BlockPos(3, 3, 3));
         var block = Workshop.FABRICATOR.get();
@@ -71,11 +71,12 @@ final class WorkshopTest {
                     assert(header:sub(2,4) == "PNG")
                     assert(header:sub(17,24)==string.char(0,0,24,0,0,0,13,128), "6K dimensions")
                     """);
-            h.runAfterDelay(278, () -> {
+            h.startSequence().thenWaitUntil(() -> h.assertTrue(h.getTick() > 1500 || computer.getLabel() != null,
+                    "Waiting for 6K exposure")).thenExecute(() -> {
                 System.out.println("WORKSHOP_TEST computer=" + computer.getLabel() + " charge=" + flight.power.charge
                         + " panels=" + flight.power.panels + " used=" + flight.power.consumed);
                 h.assertTrue("pass".equals(computer.getLabel()) && flight.radius == 60
-                        && solar.flight.radius == 36, "User satellite controller or isolation");
+                        && solar.flight.radius == StationKeeping.DEFAULT_AXIS + 4, "User satellite controller or isolation");
                 var saved = flight.save(new net.minecraft.nbt.CompoundTag(), level.registryAccess());
                 h.assertTrue(Satellite.load(saved, level.registryAccess()).panels.equals(flight.panels), "Panel save");
                 var snapshot = solar.snapshot(container);
@@ -104,6 +105,7 @@ final class WorkshopTest {
                 System.out.println("WORKSHOP_TEST 6K PNG, relay and recovery passed");
                 h.assertTrue(!solar.users.craft.containsKey(flight.craft) && level.isEmptyBlock(core)
                         && !level.isEmptyBlock(core.south()), "Dismantling consumed payload or left hardware");
+                complete.run();
             });
         });
     }

@@ -7,6 +7,8 @@ import dev.ryanhcode.sable.api.sublevel.ticket.SubLevelLoadingTicketType;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import lvjia.nadir.Nadir;
+import lvjia.nadir.world.PlanetaryWorld;
+import lvjia.nadir.universe.OrbitalSpace;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
@@ -150,9 +152,9 @@ public final class Workshop {
             ItemStack held = player.getItemInHand(hand);
             if (level instanceof ServerLevel server) {
                 var point = player.getEyePosition().add(player.getLookAngle().scale(4.5));
-                if (!Nadir.COMPUTERS || !player.mayBuild() || !Nadir.isSpace(server)
+                if (!Nadir.COMPUTERS || !player.mayBuild() || !PlanetaryWorld.inOrbit(player)
                         || !server.mayInteract(player, BlockPos.containing(point))
-                        || !deploy(server, new Vector3d(point.x, point.y, point.z), held)) {
+                        || !deploy(server, new Vector3d(point.x, point.y, point.z), held, OrbitalSpace.offset(player))) {
                     player.displayClientMessage(Component.translatable(Nadir.COMPUTERS
                             ? "satellite.space_only" : "satellite.no_cc"), true);
                     return InteractionResultHolder.fail(held);
@@ -171,7 +173,11 @@ public final class Workshop {
     }
 
     static boolean deploy(ServerLevel level, Vector3d center, ItemStack kit) {
-        if (!Nadir.COMPUTERS || !Nadir.isSpace(level) || !center.isFinite()) return false;
+        return deploy(level, center, kit, 0);
+    }
+
+    private static boolean deploy(ServerLevel level, Vector3d center, ItemStack kit, double offset) {
+        if (!Nadir.COMPUTERS || !PlanetaryWorld.inOrbit(level, center.x, center.z) || !center.isFinite()) return false;
         var container = SubLevelContainer.getContainer(level);
         var area = new AABB(center.x - 1.6, center.y - 0.6, center.z - 0.6, center.x + 1.6, center.y + 0.6, center.z + 0.6);
         if (container == null || !level.getWorldBorder().isWithinBounds(area)
@@ -199,6 +205,7 @@ public final class Workshop {
         actual.rotationPoint().set(body.getMassTracker().getCenterOfMass());
         actual.position().set(center);
         container.physicsSystem().getPipeline().teleport(body, center, actual.orientation());
+        OrbitalSpace.attach(body, offset);
         body.updateLastPose();
         body.updateBoundingBox();
         body.forceUpdateGlobalBounds();

@@ -25,19 +25,27 @@ public final class SunlightBlock extends AirBlock {
                 .lightLevel(state -> 15));
     }
 
-    public void update(ServerLevel level, ServerSubLevel sun, int side) {
+    public void update(ServerLevel level, ServerSubLevel sun, double side) {
+        // Scheduled ticks remove leftover light cells after the last viewer leaves.
+        if (level.players().isEmpty()) {
+            sources.remove(level);
+            return;
+        }
         Set<BlockPos> next = new HashSet<>();
         if (sun != null && !sun.isRemoved()) {
             var pose = sun.logicalPose();
-            Vector3d center = Celestial.center(sun, pose, side);
-            int radius = side / 2 - 1;
-            int steps = (radius + 7) / 8;
-            Vector3d offset = new Vector3d();
-            for (BlockPos sample : BlockPos.betweenClosed(-steps, -steps, -steps, steps, steps, steps)) {
-                if (Math.abs(sample.getX()) < steps && Math.abs(sample.getY()) < steps
-                        && Math.abs(sample.getZ()) < steps) continue;
-                offset.set(sample.getX(), sample.getY(), sample.getZ()).mul((double) radius / steps);
+            Vector3d center = Celestial.center(sun, pose);
+            double radius = side * .5;
+            // A full photosphere would require hundreds of thousands of light
+            // samples. Only project the patch within block-light reach of a viewer.
+            for (var player : level.players()) {
+                var offset = new Vector3d(player.getX(), player.getY() + OrbitalSpace.offset(player), player.getZ()).sub(center);
+                pose.orientation().transformInverse(offset);
+                int axis = offset.maxComponent();
+                if (Math.abs(Math.abs(offset.get(axis)) - radius) > 16) continue;
+                offset.setComponent(axis, Math.copySign(radius, offset.get(axis)));
                 pose.orientation().transform(offset).add(center);
+                offset.y -= OrbitalSpace.offset(player);
                 BlockPos pos = BlockPos.containing(offset.x, offset.y, offset.z);
                 if (!level.hasChunkAt(pos) || level.isOutsideBuildHeight(pos)) continue;
                 BlockState state = level.getBlockState(pos);

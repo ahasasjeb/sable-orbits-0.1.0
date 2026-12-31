@@ -14,6 +14,7 @@ import lvjia.nadir.network.SystemSnapshot;
 import lvjia.nadir.satellite.Satellite;
 import lvjia.nadir.satellite.Sight;
 import lvjia.nadir.satellite.UserSatellites;
+import lvjia.nadir.world.PlanetaryWorld;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -111,9 +112,10 @@ public final class SolarSystem {
         frozenViewers.keySet().removeIf(id -> level.getPlayerByUUID(id) == null);
         SystemSnapshot frame = null;
         for (var player : level.players()) {
+            if (!PlanetaryWorld.inOrbit(player)) continue;
             if (serverTick % 4 != 0 && frozenViewers.containsKey(player.getUUID())) continue;
             if (frame == null) frame = snapshot(container);
-            SystemSnapshot nearby = frame.near(player.position(), dormant());
+            SystemSnapshot nearby = frame.near(OrbitalSpace.position(player), dormant(), OrbitalSpace.offset(player));
             if (!nearby.equals(frozenViewers.put(player.getUUID(), nearby))) {
                 PacketDistributor.sendToPlayer(player, nearby);
             }
@@ -140,7 +142,6 @@ public final class SolarSystem {
         var plot = (OrbitPrecision.Plot) body.getPlot();
         var state = plot.sableOrbits$motion();
         if (state == null) {
-            if (typeOf(body) == null) return;
             state = new OrbitPrecision(body.logicalPose().position(), pipeline.getLinearVelocity(body, new Vector3d()));
             plot.sableOrbits$motion(state);
         }
@@ -150,16 +151,33 @@ public final class SolarSystem {
     public void correctRounding(ServerSubLevelContainer container, double dt) {
         var physics = container.physicsSystem();
         var pipeline = physics.getPipeline();
+        boolean planetary = PlanetaryWorld.isSurface(container.getLevel());
         Vector3d velocity = new Vector3d();
         for (var body : container.getAllSubLevels()) {
             if (body.isRemoved() || body.getMassTracker().isInvalid()) continue;
             var state = ((OrbitPrecision.Plot) body.getPlot()).sableOrbits$motion();
             if (state == null) continue;
+            if (!OrbitalSpace.active(body)) {
+                OrbitalSpace.detach(body);
+                continue;
+            }
             Pose3d pose = body.logicalPose();
             pipeline.getLinearVelocity(body, velocity);
-            if (state.finish(pose.position(), velocity, dt, physics.getConfig().solverIterations)) {
+            boolean correct = state.finish(pose.position(), velocity, dt, physics.getConfig().solverIterations);
+            var type = typeOf(body);
+            boolean wrapped = planetary && (type == null || type.side == 0)
+                    ? state.shift(OrbitalSpace.localShift(container.getLevel(), state.position.x,
+                            state.position.y, state.position.z, state.yOffset))
+                    : state.wrap(planetary);
+            if (correct || wrapped) {
                 Vector3d p = state.position;
+                if (wrapped && planetary) OrbitalSpace.wrapCrew(body, state);
                 pipeline.teleport(body, new Vector3d((float) p.x, (float) p.y, (float) p.z), pose.orientation());
+                if (wrapped) {
+                    body.updateLastPose();
+                    body.updateBoundingBox();
+                    body.forceUpdateGlobalBounds();
+                }
             }
         }
     }
@@ -195,7 +213,7 @@ public final class SolarSystem {
         members.forEach((id, type) -> {
             if (type == SATELLITE || !(container.getSubLevel(id) instanceof ServerSubLevel body)
                     || body.isRemoved() || body.getMassTracker().isInvalid()) return;
-            int side = type == WATER ? WaterPlanet.side(body) : type.side;
+            double side = PlanetaryWorld.isSurface(container.getLevel()) ? type.width() : type.side;
             int minimum = side > 0 ? (int) Math.ceil(Math.sqrt(3) * side / 2) + 3 : type.fragment() ? 6 : 10;
             targets.add(new Target(id, type, minimum));
         });
@@ -223,8 +241,9 @@ public final class SolarSystem {
         if (container.getSubLevel(contact.id()) instanceof ServerSubLevel body && !body.isRemoved()) {
             var type = typeOf(body);
             if (type != null) {
-                int side = type == WATER ? WaterPlanet.side(body) : type.side;
-                return Celestial.center(body, body.logicalPose(), Math.max(1, side));
+                if (!OrbitalSpace.active(body)) return new Vector3d(contact.center());
+                if (type.namedAsteroid()) return Nadir.center(body);
+                return Celestial.center(body, body.logicalPose());
             }
         }
         return new Vector3d(contact.center());
@@ -233,14 +252,15 @@ public final class SolarSystem {
     private Contact contact(ServerSubLevel body, PhysicsPipeline pipeline) {
         if (body.isRemoved() || body.getMassTracker().isInvalid()) return null;
         Celestial type = typeOf(body);
-        int side = type == WATER ? WaterPlanet.side(body) : type == null ? 0 : type.side;
+        double side = type == null ? 0 : PlanetaryWorld.isSurface(body.getLevel()) ? type.width() : type.side;
         var center = Nadir.center(body);
         var box = body.boundingBox();
+        var local = body.logicalPose().position();
         double r = side > 0 ? side * Math.sqrt(3) / 2 : Math.sqrt(Vector3d.lengthSquared(
-                Math.max(center.x - box.minX(), box.maxX() - center.x),
-                Math.max(center.y - box.minY(), box.maxY() - center.y),
-                Math.max(center.z - box.minZ(), box.maxZ() - center.z)));
-        var velocity = pipeline.getLinearVelocity(body, new Vector3d());
+                Math.max(local.x - box.minX(), box.maxX() - local.x),
+                Math.max(local.y - box.minY(), box.maxY() - local.y),
+                Math.max(local.z - box.minZ(), box.maxZ() - local.z)));
+        var velocity = OrbitalSpace.velocity(body, pipeline, new Vector3d());
         var mass = body.getMassTracker().getMass();
         if (!center.isFinite() || !velocity.isFinite() || !Double.isFinite(r) || !(mass > 0 && Double.isFinite(mass)))
             return null;
@@ -277,9 +297,13 @@ public final class SolarSystem {
         if (!type.fragment()) named.put(type, id);
     }
 
-    static void initializeMotion(ServerSubLevel body, PhysicsPipeline pipeline, Vector3d velocity, Vector3d spin) {
+    public static void initializeMotion(ServerSubLevel body, PhysicsPipeline pipeline, Vector3d velocity, Vector3d spin) {
         var position = body.logicalPose().position();
+        double shift = OrbitalSpace.offset(body.getLevel(), position.y);
+        position.y -= shift;
         var motion = new OrbitPrecision(position, velocity);
+        motion.yOffset = shift;
+        pipeline.teleport(body, position, body.logicalPose().orientation());
         pipeline.addLinearAndAngularVelocity(body, velocity, spin);
         motion.finish(position, pipeline.getLinearVelocity(body, new Vector3d()), 0, 0);
         ((OrbitPrecision.Plot) body.getPlot()).sableOrbits$motion(motion);
@@ -295,23 +319,28 @@ public final class SolarSystem {
         if (sun != null && !sun.getMassTracker().isInvalid()) belt.advance(level.getGameTime(), Nadir.center(sun), sun.getMassTracker().getMass());
         Vector3d anchor = new Vector3d();
         var craft = find(container, SATELLITE);
-        Vector3d observer = craft == null || craft.getMassTracker().isInvalid() ? null : Nadir.center(craft);
+        Vector3d observer = craft == null || craft.getMassTracker().isInvalid() || !OrbitalSpace.active(craft)
+                ? null : Nadir.center(craft);
         List<Vector3d> observers = new ArrayList<>();
         if (observer != null) observers.add(observer);
+        for (var player : level.players()) {
+            if (PlanetaryWorld.inOrbit(player)) observers.add(new Vector3d(player.getX(),
+                    player.getY() + OrbitalSpace.offset(player), player.getZ()));
+        }
         for (var id : users.craft.keySet()) {
             if (container.getSubLevel(id) instanceof ServerSubLevel active && !active.isRemoved()
                     && !active.getMassTracker().isInvalid()) observers.add(Nadir.center(active));
         }
         var sleeping = belt.dormant.values().iterator();
-        while ((!observers.isEmpty() || !level.players().isEmpty()) && sleeping.hasNext()) {
+        while (!observers.isEmpty() && sleeping.hasNext()) {
             BeltData.Rock rock = sleeping.next();
             rock.anchor(anchor);
-            if (!nearby(level, observers, anchor, WAKE_DISTANCE)) continue;
+            if (!nearby(observers, anchor, WAKE_DISTANCE)) continue;
             int free = container.getOccupancy().nextClearBit(0);
             int side = 1 << container.getLogSideLength();
             if (free >= side * side) break;
             Pose3d pose = new Pose3d();
-            pose.position().set(rock.position());
+            pose.position().set(OrbitalSpace.local(level, rock.position()));
             pose.orientation().set(rock.rotation());
             ServerSubLevel body = (ServerSubLevel) container.allocateSubLevel(rock.id(), free % side, free / side, pose);
             register(container, body, rock.type());
@@ -319,9 +348,10 @@ public final class SolarSystem {
             pose = body.logicalPose();
             pose.rotationPoint().set(body.getMassTracker().getCenterOfMass());
             pose.orientation().set(rock.rotation());
-            Vector3d offset = Celestial.center(body, pose, 1).sub(pose.position());
+            var pivot = body.getPlot().getCenterBlock();
+            Vector3d offset = pose.transformPosition(new Vector3d(pivot.getX() + .5, pivot.getY() + .5,
+                    pivot.getZ() + .5)).sub(pose.position());
             pose.position().set(anchor).sub(offset);
-            pipeline.teleport(body, pose.position(), pose.orientation());
             initializeMotion(body, pipeline, rock.velocity(), rock.spin());
             sleeping.remove();
             belt.setDirty();
@@ -340,20 +370,15 @@ public final class SolarSystem {
                 continue;
             }
             Pose3d pose = body.logicalPose();
-            Vector3d center = Celestial.center(body, pose, 1);
-            if (nearby(level, observers, center, SLEEP_DISTANCE)) continue;
+            Vector3d center = Celestial.center(body, pose);
+            if (nearby(observers, center, SLEEP_DISTANCE)) continue;
             var tickets = container.getAllTickets().get(id);
             if (tickets == null || tickets.tickets().size() > 1) continue;
             long pieces = FragmentPieces.mask(body, type);
             if (pieces == 0 || !canSleep(body, type, pieces)) continue;
             Vector3d position = Nadir.center(body);
             Vector3d offset = pose.orientation().transformInverse(center.sub(position));
-            Vector3d velocity = pipeline.getLinearVelocity(body, new Vector3d());
-            var motion = ((OrbitPrecision.Plot) body.getPlot()).sableOrbits$motion();
-            if (motion != null) {
-                velocity.add(motion.remainder);
-                position.add(new Vector3d(motion.position).sub(pose.position()));
-            }
+            Vector3d velocity = OrbitalSpace.velocity(body, pipeline, new Vector3d());
             Vector3d spin = pipeline.getAngularVelocity(body, new Vector3d());
             belt.putDormant(new BeltData.Rock(id, type, position, velocity, new Quaterniond(pose.orientation()),
                     spin, offset, pieces));
@@ -364,12 +389,9 @@ public final class SolarSystem {
         }
     }
 
-    private static boolean nearby(ServerLevel level, List<Vector3d> observers, Vector3d position, double distanceSquared) {
+    private static boolean nearby(List<Vector3d> observers, Vector3d position, double distanceSquared) {
         for (int i = 0; i < observers.size(); i++)
             if (observers.get(i).distanceSquared(position) <= distanceSquared) return true;
-        for (var player : level.players()) {
-            if (position.distanceSquared(player.getX(), player.getY(), player.getZ()) <= distanceSquared) return true;
-        }
         return false;
     }
 
@@ -403,20 +425,34 @@ public final class SolarSystem {
     }
 
     public SystemSnapshot snapshot(ServerSubLevelContainer container) {
+        return snapshot(container, false);
+    }
+
+    public SystemSnapshot snapshot(ServerSubLevelContainer container, boolean skyOnly) {
         List<SystemSnapshot.Entry> entries = new ArrayList<>(members.size());
+        boolean planetary = PlanetaryWorld.isSurface(container.getLevel().getServer().overworld());
+        var pipeline = container.physicsSystem().getPipeline();
         members.forEach((id, type) -> {
+            if (skyOnly && type.side == 0 && type != SATELLITE) return;
             if (!(container.getSubLevel(id) instanceof ServerSubLevel body) || body.isRemoved()) return;
             Pose3d pose = body.logicalPose();
-            int side = type == WATER ? WaterPlanet.side(body) : type.side;
-            long pieces = side == 0 ? FragmentPieces.mask(body, type) : 0;
-            entries.add(new SystemSnapshot.Entry(id, type, Celestial.center(body, pose, Math.max(1, side)),
-                    new Quaternionf(pose.orientation()), pieces, side, type == SATELLITE ? flight.jets() : 0, null));
+            boolean model = !planetary && type.namedAsteroid();
+            long pieces = model ? Fragments.fullMask(Fragments.shape(type, id).size())
+                    : type.side == 0 ? FragmentPieces.mask(body, type) : 0;
+            var center = model ? Nadir.center(body) : Celestial.center(body, pose);
+            double width = planetary ? type.width() : type.side;
+            entries.add(new SystemSnapshot.Entry(id, type, center,
+                    new Quaternionf(pose.orientation()), pieces, model ? 0 : width, type == SATELLITE ? flight.jets() : 0, null,
+                    planetary && type.side > 0 ? body.getMassTracker().getMass() : 0,
+                    type.fragment() ? new Vector3d() : OrbitalSpace.velocity(body, pipeline, new Vector3d())));
         });
+        if (skyOnly) return new SystemSnapshot(entries);
         users.craft.forEach((id, user) -> {
             if (container.getSubLevel(id) instanceof ServerSubLevel body && !body.isRemoved()) {
                 var pose = body.logicalPose();
-                entries.add(new SystemSnapshot.Entry(id, SATELLITE, Celestial.center(body, pose, 1),
-                        new Quaternionf(pose.orientation()), 7, 0, user.jets(), user.panels()));
+                entries.add(new SystemSnapshot.Entry(id, SATELLITE, Celestial.center(body, pose),
+                        new Quaternionf(pose.orientation()), 7, 0, user.jets(), user.panels(), 0,
+                        OrbitalSpace.velocity(body, pipeline, new Vector3d())));
             }
         });
         return new SystemSnapshot(entries);

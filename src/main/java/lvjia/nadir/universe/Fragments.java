@@ -7,6 +7,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -170,13 +171,24 @@ public final class Fragments {
                     """));
 
     public static final double MAX_RADIUS;
+    private static final Map<Celestial, Double> MODEL_SCALES = new EnumMap<>(Celestial.class);
     private static final Set<Block> MATERIALS = new HashSet<>(List.of(ROCK));
 
     static {
         for (Block[] palette : PALETTES) MATERIALS.addAll(List.of(palette));
         MATERIALS.add(Blocks.RAW_IRON_BLOCK);
         FIXED.forEach((type, pieces) -> {
-            for (Piece piece : pieces) MATERIALS.add(piece.block);
+            int width = 1;
+            for (var axis : Direction.Axis.values()) {
+                int low = Integer.MAX_VALUE, high = Integer.MIN_VALUE;
+                for (Piece piece : pieces) {
+                    int at = piece.offset.get(axis);
+                    low = Math.min(low, at);
+                    high = Math.max(high, at);
+                }
+                width = Math.max(width, high - low + 1);
+            }
+            MODEL_SCALES.put(type, type.diameter() / width);
         });
         for (int i = 0; i < VARIANTS; i++) {
             RINGS.add(ice(i));
@@ -215,7 +227,11 @@ public final class Fragments {
         };
     }
 
-    static long fullMask(int count) {
+    public static double modelScale(Celestial type, List<Piece> shape) {
+        return type.namedAsteroid() && shape == FIXED.get(type) ? MODEL_SCALES.get(type) : 1;
+    }
+
+    public static long fullMask(int count) {
         return -1L >>> (Long.SIZE - count);
     }
 
@@ -273,19 +289,6 @@ public final class Fragments {
         }
         if (pieces.size() > Long.SIZE) throw new IllegalArgumentException("Asteroid exceeds snapshot mask");
         return List.copyOf(pieces);
-    }
-
-    public static double naturalMass(Celestial type, BlockPos offset, Block block) {
-        for (Piece piece : FIXED.get(type)) {
-            if (piece.block == block && piece.offset.equals(offset)) {
-                return switch (type) {
-                    case DIDYMOS -> 0.1;
-                    case DIMORPHOS -> 0.01;
-                    default -> 0.02;
-                };
-            }
-        }
-        return 0;
     }
 
     public static boolean isMaterial(Block block) {

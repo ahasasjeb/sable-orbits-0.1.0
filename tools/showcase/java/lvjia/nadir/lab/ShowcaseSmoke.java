@@ -87,11 +87,11 @@ public final class ShowcaseSmoke {
             computer.queueEvent("char", new Object[]{"2"});
             System.out.println("SHOWCASE_PHOTO_OK");
             stage++;
-        } else if (stage == 3 && flight.radius() == 42 && flight.eccentricity() == 0.1) {
+        } else if (stage == 3 && flight.radius() == 84 && flight.eccentricity() == 0.1) {
             computer.queueEvent("char", new Object[]{"8"});
             System.out.println("SHOWCASE_ORBIT_OK");
             stage++;
-        } else if (stage == 4 && flight.radius() == 32 && flight.eccentricity() == 0) {
+        } else if (stage == 4 && flight.radius() == 42.164 && flight.eccentricity() == 0.012) {
             stage++;
             server.saveEverything(false, true, true);
             System.out.println("SHOWCASE_COMPLETE");

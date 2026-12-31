@@ -17,19 +17,22 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.fleet.Fleet;
 import lvjia.nadir.gravity.GravityGenerator;
+import lvjia.nadir.satellite.LandingMission;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.Lagrange;
 import lvjia.nadir.universe.OrbitDemo;
+import lvjia.nadir.universe.OrbitMath;
+import lvjia.nadir.universe.OrbitalSpace;
 import lvjia.nadir.universe.SolarSystem;
 import lvjia.nadir.universe.SunlightBlock;
+import lvjia.nadir.world.PlanetaryWorld;
+import lvjia.nadir.world.PlanetTravel;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Unit;
@@ -48,7 +51,6 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
-import static lvjia.nadir.Nadir.SPACE;
 import static lvjia.nadir.Nadir.center;
 import static lvjia.nadir.Nadir.isSpace;
 import static lvjia.nadir.Nadir.system;
@@ -59,11 +61,21 @@ public final class OrbitCommands {
             SubLevelLoadingTicketType.create(ResourceLocation.fromNamespaceAndPath(Nadir.ID, "pin"), Unit.CODEC);
     public void register(RegisterCommandsEvent event) {
         var view = Commands.literal("view");
+        var systemInfo = Commands.literal("system").executes(ctx -> showSystem(ctx.getSource()));
+        var land = Commands.literal("land").requires(source -> PlanetaryWorld.isSurface(source.getServer().overworld()));
         var lagrange = Commands.literal("lagrange");
         for (Celestial type : Celestial.values()) {
             if (type.fragment()) continue;
             var body = Commands.literal(type.id()).executes(ctx -> viewBody(ctx.getSource(), type));
-            if (type.primary == null && type != Celestial.SUN && type != Celestial.WATER
+            systemInfo.then(Commands.literal(type.id()).executes(ctx -> showOrbit(ctx.getSource(), type)));
+            if (type.side != 0) {
+                var surface = Commands.literal(type.id()).executes(ctx -> land(ctx.getSource(), type, type == Celestial.EARTH ? Direction.UP : Direction.EAST));
+                for (Direction face : Direction.values()) {
+                    surface.then(Commands.literal(face.getName()).executes(ctx -> land(ctx.getSource(), type, face)));
+                }
+                land.then(surface);
+            }
+            if (type.primary == null && type != Celestial.SUN
                     && type != Celestial.SATELLITE && !type.namedAsteroid()) {
                 lagrange.then(Commands.literal(type.id()).executes(ctx -> lagrange(ctx.getSource(), type, null)));
                 for (Lagrange point : Lagrange.values()) {
@@ -76,6 +88,11 @@ public final class OrbitCommands {
                 .requires(source -> source.hasPermission(2))
                 .then(Fleet.command())
                 .then(view)
+                .then(land)
+                .then(Commands.literal("mission").requires(s -> PlanetaryWorld.isSurface(s.getServer().overworld()))
+                        .executes(ctx -> mission(ctx.getSource(), false))
+                        .then(Commands.literal("landing").executes(ctx -> mission(ctx.getSource(), true)))
+                        .then(Commands.literal("status").executes(ctx -> mission(ctx.getSource(), false))))
                 .then(lagrange)
                 .then(Commands.literal("assemble")
                         .then(Commands.argument("from", BlockPosArgument.blockPos())
@@ -84,7 +101,7 @@ public final class OrbitCommands {
                                                 BlockPosArgument.getBlockPos(ctx, "to"))))))
                 .then(Commands.literal("demo").executes(ctx -> demo(ctx.getSource())))
                 .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
-                .then(Commands.literal("system").executes(ctx -> showSystem(ctx.getSource())))
+                .then(systemInfo)
                 .then(Commands.literal("pin").then(Commands.argument("id", StringArgumentType.word())
                         .executes(ctx -> pin(ctx.getSource(), StringArgumentType.getString(ctx, "id"), true))))
                 .then(Commands.literal("unpin").then(Commands.argument("id", StringArgumentType.word())
@@ -99,9 +116,16 @@ public final class OrbitCommands {
                                                                 DoubleArgumentType.getDouble(ctx, "vz"))))))))));
     }
 
+    private int mission(CommandSourceStack source, boolean start) {
+        var level = source.getServer().overworld();
+        var container = SubLevelContainer.getContainer(level);
+        if (container == null) return fail(source, "Solar system unavailable.");
+        return LandingMission.command(source, container, system(level, container), start);
+    }
+
     private int lagrange(CommandSourceStack source, Celestial type, Lagrange view) throws CommandSyntaxException {
-        ServerLevel level = source.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, SPACE));
-        if (level == null) return fail(source, "Space is unavailable.");
+        ServerLevel level = PlanetaryWorld.orbit(source.getServer());
+        if (level == null) return fail(source, "Choose the Cubical Solar System world preset.");
         ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
         SolarSystem solar = system(level, container);
         solar.generate(container);
@@ -110,7 +134,7 @@ public final class OrbitCommands {
         if (sun == null || planet == null) return fail(source, "Sun or planet unavailable.");
         for (Lagrange point : Lagrange.values()) {
             if (view != null && point != view) continue;
-            var state = point.locate(container.physicsSystem().getPipeline(), sun, planet, type);
+            var state = point.locate(container.physicsSystem().getPipeline(), sun, planet);
             if (state == null) return fail(source, "No orbital plane for this pair.");
             Vector3d p = state.position();
             Vector3d v = state.velocity();
@@ -121,7 +145,7 @@ public final class OrbitCommands {
             Vector3d radial = new Vector3d(p).sub(center(sun));
             double yaw = Math.atan2(radial.x, -radial.z);
             double distance = type == Celestial.JUPITER && point.angle != 0 ? 85 : 24;
-            player.teleportTo(level, p.x + distance * Math.sin(yaw), p.y + 12 - player.getEyeHeight(),
+            OrbitalSpace.teleport(player, level, p.x + distance * Math.sin(yaw), p.y + 12 - player.getEyeHeight(),
                     p.z - distance * Math.cos(yaw), (float) Math.toDegrees(yaw),
                     (float) Math.toDegrees(Math.atan2(12, distance)));
         }
@@ -130,8 +154,8 @@ public final class OrbitCommands {
 
     public static int viewBody(CommandSourceStack source, Celestial type) throws CommandSyntaxException {
         var player = source.getPlayerOrException();
-        ServerLevel level = source.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, SPACE));
-        if (level == null) return fail(source, "Space is unavailable.");
+        ServerLevel level = PlanetaryWorld.orbit(source.getServer());
+        if (level == null) return fail(source, "Choose the Cubical Solar System world preset.");
         ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
         SolarSystem solar = system(level, container);
         solar.generate(container);
@@ -141,19 +165,16 @@ public final class OrbitCommands {
             Vector3d target = entry.center();
             double yaw = 0;
             if (type != Celestial.SUN && sun != null) {
-                Vector3d light = Celestial.center(sun, sun.logicalPose(), Celestial.SUN.side).sub(target);
+                Vector3d light = Celestial.center(sun, sun.logicalPose()).sub(target);
                 yaw = Math.atan2(light.x, -light.z) + Math.toRadians(25);
             }
-            double distance = Math.max(24, entry.side() * switch (type) {
-                case SUN -> 10;
-                case WATER -> 1.5;
-                default -> 7;
-            });
+            double distance = Math.max(1.5, entry.side() * (type == Celestial.SUN ? 2.4 : 3.5));
+            if (PlanetaryWorld.isSurface(level)) distance = Math.min(245, distance);
             if (type == Celestial.SATELLITE) {
                 distance = 5;
                 yaw = Math.toRadians(24);
-            } else if (type.namedAsteroid()) {
-                distance = type == Celestial.DIMORPHOS ? 8 : 14;
+            } else if (type.namedAsteroid() && entry.vanilla()) {
+                distance = type.diameter() * 3.5;
                 // Look across the long axis to reveal the neck or the binary separation.
                 Vector3f normal = entry.rotation().transformPositiveZ(new Vector3f());
                 yaw = Math.atan2(normal.x, -normal.z) + Math.toRadians(12);
@@ -162,21 +183,26 @@ public final class OrbitCommands {
                     if (moon != null) {
                         Vector3d delta = center(moon).sub(target);
                         yaw = Math.atan2(delta.z, delta.x);
-                        if (delta.length() < 20) {
+                        if (delta.length() < type.diameter() * 10) {
                             target.fma(0.5, delta);
-                            distance = 12 + delta.length() * 0.5;
+                            distance += delta.length() * 0.5;
                         }
                     }
                 }
             }
             double pitch = Math.toRadians(switch (type) {
                 case SUN -> 13;
+                case SATURN -> 58;
                 case VESTA -> -48;
                 case ARROKOTH, EROS -> 39;
                 default -> 25;
             });
+            // Keep the viewpoint in the body's height band so Sable streams
+            // the actual plot even near a vertical rebase.
+            if (PlanetaryWorld.isSurface(level) && OrbitalSpace.offset(target.y + distance * Math.sin(pitch)
+                    - player.getEyeHeight()) != OrbitalSpace.offset(target.y)) pitch = -pitch;
             double horizontal = distance * Math.cos(pitch);
-            player.teleportTo(level, target.x + horizontal * Math.sin(yaw),
+            OrbitalSpace.teleport(player, level, target.x + horizontal * Math.sin(yaw),
                     target.y + distance * Math.sin(pitch) - player.getEyeHeight(),
                     target.z - horizontal * Math.cos(yaw), (float) Math.toDegrees(yaw), (float) Math.toDegrees(pitch));
             return 1;
@@ -184,9 +210,47 @@ public final class OrbitCommands {
         return fail(source, "Body unavailable: " + type.id());
     }
 
+    private int land(CommandSourceStack source, Celestial type, Direction face) throws CommandSyntaxException {
+        var player = source.getPlayerOrException();
+        if (!PlanetTravel.land(player, type, face)) return fail(source, "Body unavailable: " + type.id());
+        return say(source, String.format(Locale.ROOT, "%s / %s   %d × %d   %.3f g",
+                type.id(), face.getName(), type.width(), type.width(), type.surfaceGravityRatio()));
+    }
+
+    private int showOrbit(CommandSourceStack source, Celestial type) {
+        var level = PlanetaryWorld.orbit(source.getServer());
+        if (level == null) return fail(source, "Choose the Cubical Solar System world preset.");
+        var container = SubLevelContainer.getContainer(level);
+        var solar = system(level, container);
+        solar.generate(container);
+        var body = solar.find(container, type);
+        if (body == null) return fail(source, "Body unavailable: " + type.id());
+        double km = OrbitMath.KM_PER_BLOCK;
+        if (type != Celestial.SATELLITE) {
+            double escape = type.escapeSpeed(body.getMassTracker().getMass(), type.side / 2);
+            say(source, String.format(Locale.ROOT, "%s   D %.3f km   g %.5f g   v_esc %.4f km/s   spin %.5f d   tilt %.3f°",
+                    type.id(), type.diameter() * km, type.surfaceGravityRatio(), escape * km / OrbitMath.TIME_SCALE,
+                    type.rotationDays(), type.obliquityDegrees()));
+            if (type == Celestial.SUN) return 1;
+            double axis = type.semiMajorAxisKm(), e = type.eccentricity();
+            say(source, String.format(Locale.ROOT, "J2000   a %.3f km   e %.8f   i %.4f°   T %.5f d   %.3f … %.3f km",
+                    axis, e, type.inclinationDegrees(), type.orbitalPeriodDays(), axis * (1 - e), axis * (1 + e)));
+        } else {
+            say(source, String.format(Locale.ROOT, "%s   a %.3f km   e %.8f", type.id(), solar.flight.radius() * km,
+                    solar.flight.eccentricity()));
+        }
+        var primary = type.primary == null ? solar.sun(container) : solar.find(container, type.primary);
+        if (primary == null) return fail(source, "Primary unavailable.");
+        var host = solar.contact(container, type == Celestial.SATELLITE ? solar.flight.target() : primary.getUniqueId());
+        if (host == null) return fail(source, "Primary unavailable.");
+        var velocity = OrbitalSpace.velocity(body, container.physicsSystem().getPipeline(), new Vector3d());
+        return say(source, String.format(Locale.ROOT, "%s / %s   r %.3f km   v %.6f km/s", type.id(), host.type(),
+                center(body).distance(host.center()) * km, velocity.distance(host.velocity()) * km / OrbitMath.TIME_SCALE));
+    }
+
     private int showSystem(CommandSourceStack source) {
-        ServerLevel level = source.getLevel();
-        if (!isSpace(level)) return fail(source, "Run system in sable_orbits:space.");
+        ServerLevel level = PlanetaryWorld.orbit(source.getServer());
+        if (level == null) return fail(source, "Choose the Cubical Solar System world preset.");
         ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
         SolarSystem solar = system(level, container);
         solar.generate(container);
@@ -194,7 +258,11 @@ public final class OrbitCommands {
         for (var entry : entries) {
             if (entry.type().fragment()) continue;
             Vector3d p = entry.center();
-            say(source, String.format(Locale.ROOT, "%s  %.1f %.1f %.1f  %s", entry.type().id(), p.x, p.y, p.z, entry.id()));
+            var type = entry.type();
+            String field = entry.mass() == 0 ? "" : String.format(Locale.ROOT,
+                    "  %.3f g  range %.1f  escape %.2f blocks/s",
+                    type.surfaceGravityRatio(), type.gravityRange(), type.escapeSpeed(entry.mass(), entry.side() * 0.5));
+            say(source, String.format(Locale.ROOT, "%s  %.1f %.1f %.1f  %s%s", type.id(), p.x, p.y, p.z, entry.id(), field));
         }
         int dormant = solar.dormant().size();
         return say(source, (entries.size() + dormant) + " orbital bodies (" + dormant + " dormant).");
@@ -246,6 +314,7 @@ public final class OrbitCommands {
         ServerSubLevel body = buildBody(level, blocks);
         if (body.isRemoved() || body.getMassTracker().isInvalid())
             return fail(source, "Sable did not produce a valid positive-mass rigid body. Check the server log.");
+        if (isSpace(level) && source.getEntity() != null) OrbitalSpace.attach(body, OrbitalSpace.offset(source.getEntity()));
         return say(source, "Assembled " + blocks.size() + " blocks. UUID: " + body.getUniqueId());
     }
 
@@ -276,7 +345,8 @@ public final class OrbitCommands {
 
     private int demo(CommandSourceStack source) {
         ServerLevel level = source.getLevel();
-        if (!isSpace(level)) return fail(source, "Run the demo in sable_orbits:space.");
+        if (!PlanetaryWorld.inOrbit(level, source.getPosition().x, source.getPosition().z))
+            return fail(source, "Run the demo in open space.");
         var solar = system(level, SubLevelContainer.getContainer(level));
         if (solar.demo != null) return fail(source, "A demo is already registered in this server session.");
         BlockPos p = BlockPos.containing(source.getPosition()).above(3);
@@ -307,7 +377,7 @@ public final class OrbitCommands {
 
     private int status(CommandSourceStack source) {
         ServerLevel level = source.getLevel();
-        if (!isSpace(level)) return fail(source, "Run status in sable_orbits:space.");
+        if (!isSpace(level)) return fail(source, "Choose the Cubical Solar System world preset.");
         var demo = system(level, SubLevelContainer.getContainer(level)).demo;
         if (demo == null) return say(source, "No demo registered this session.");
         return say(source, demo.summary());

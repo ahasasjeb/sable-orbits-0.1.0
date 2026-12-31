@@ -1,6 +1,7 @@
 package lvjia.nadir.fleet;
 
 import lvjia.nadir.universe.Celestial;
+import lvjia.nadir.universe.OrbitMath;
 import org.joml.Vector3d;
 
 import java.util.SplittableRandom;
@@ -59,7 +60,7 @@ record FleetRoute(int number, Size size, Celestial primary, double radius, doubl
             port = PORTS[random.nextInt(PORTS.length)];
         }
         double radius = switch (port) {
-            case SUN -> 180 + (i - PORTS.length) * 48 + random.nextDouble(12);
+            case SUN -> 1500 + (i - PORTS.length) * 48 + random.nextDouble(12);
             case JUPITER, SATURN -> random.nextDouble(174, 191);
             default -> random.nextDouble(67, 88);
         };
@@ -101,19 +102,37 @@ record FleetRoute(int number, Size size, Celestial primary, double radius, doubl
         return offsetAt(angle(tick));
     }
 
-    Vector3d offsetAt(double angle) {
+    // Powered patrols keep the crew's chosen cruise speed. Formation members
+    // share one mean anomaly and one ellipse, with a rotating offset grid.
+    private double eccentricity() {
+        return formation == 0 ? .02 + .01 * (number % 6) : .04;
+    }
+
+    double meanAtBearing(double bearing) {
+        double e = eccentricity();
+        double anomaly = Math.atan2(Math.sqrt(1 - e * e) * Math.sin(bearing), e + Math.cos(bearing));
+        return anomaly - e * Math.sin(anomaly);
+    }
+
+    Vector3d offsetAt(double mean) {
+        double e = eccentricity();
+        double angle = OrbitMath.eccentricAnomaly(mean, e);
         double cos = Math.cos(angle), sin = Math.sin(angle);
-        return new Vector3d((radius + lateral) * cos + trailing * sin, weave * Math.sin(3 * angle),
-                (radius + lateral) * sin - trailing * cos).rotateX(tilt);
+        double minor = radius * Math.sqrt(1 - e * e);
+        return new Vector3d((radius + lateral) * cos - radius * e + trailing * sin, weave * Math.sin(3 * angle),
+                (minor + lateral) * sin - trailing * cos).rotateX(tilt);
     }
 
     Vector3d tangent(long tick) {
         return tangentAt(angle(tick), speed);
     }
 
-    Vector3d tangentAt(double angle, double cruise) {
+    Vector3d tangentAt(double mean, double cruise) {
+        double e = eccentricity();
+        double angle = OrbitMath.eccentricAnomaly(mean, e);
         double cos = Math.cos(angle), sin = Math.sin(angle);
+        double minor = radius * Math.sqrt(1 - e * e);
         return new Vector3d(-(radius + lateral) * sin + trailing * cos, 3 * weave * Math.cos(3 * angle),
-                (radius + lateral) * cos + trailing * sin).mul(direction * cruise / radius).rotateX(tilt);
+                (minor + lateral) * cos + trailing * sin).mul(direction * cruise / (radius * (1 - e * cos))).rotateX(tilt);
     }
 }

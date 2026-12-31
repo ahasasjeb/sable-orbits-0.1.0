@@ -144,11 +144,15 @@ public final class ThrusterEntity extends KineticBlockEntity implements BlockEnt
         }
     }
 
+    private double force() {
+        return (creative() ? CREATIVE_FORCE : MAX_FORCE) * output / 100.0;
+    }
+
     @Override
     public void sable$physicsTick(ServerSubLevel body, RigidBodyHandle handle, double dt) {
         if (output == 0 || isRemoved()) return;
         Direction nozzle = getBlockState().getValue(ThrusterBlock.FACING);
-        double impulse = (creative() ? CREATIVE_FORCE : MAX_FORCE) * output * dt / 100.0;
+        double impulse = force() * dt;
         // Sable retains impulse references only while recording individual forces.
         var push = body.isTrackingIndividualQueuedForces() ? new Vector3d() : impulseScratch;
         push.set(nozzle.getStepX(), nozzle.getStepY(), nozzle.getStepZ()).mul(-impulse);

@@ -12,6 +12,7 @@ public final class OrbitPrecision {
     final Vector3d position;
     final Vector3d velocity;
     final Vector3d remainder = new Vector3d();
+    double yOffset;
 
     OrbitPrecision(Vector3d position, Vector3d velocity) {
         this.position = new Vector3d(position);
@@ -30,7 +31,13 @@ public final class OrbitPrecision {
     // Return true only when a small drift has accumulated to a visible engine increment.
     boolean finish(Vector3d actual, Vector3d speed, double dt, int iterations) {
         velocity.sub(speed, remainder);
-        if (!remainder.isFinite() || remainder.length() > 2 * ulp(speed)) remainder.zero();
+        // Preserve externally applied impulses (engines, collisions) independently
+        // of the sub-ulp gravitational kick on each axis.
+        for (int i = 0; i < 3; i++) {
+            if (!Double.isFinite(remainder.get(i)) || Math.abs(remainder.get(i)) > 2 * Math.ulp((float) speed.get(i))) {
+                remainder.setComponent(i, 0);
+            }
+        }
         velocity.set(speed);
         position.fma(dt, speed).fma(dt, remainder);
         double unit = ulp(actual);
@@ -43,8 +50,20 @@ public final class OrbitPrecision {
         return error > Math.max(0.0001, unit);
     }
 
+    boolean wrap(boolean planetary) {
+        return shift(planetary ? OrbitalSpace.offset(position.y) : OrbitalSpace.labOffset(position.y));
+    }
+
+    boolean shift(double dy) {
+        if (dy == 0) return false;
+        position.y -= dy;
+        yOffset += dy;
+        return true;
+    }
+
     public long[] encode() {
-        long[] data = new long[9];
+        long[] data = new long[10];
+        data[9] = Double.doubleToRawLongBits(yOffset);
         for (int i = 0; i < 3; i++) {
             data[i] = Double.doubleToRawLongBits(position.get(i));
             data[3 + i] = Double.doubleToRawLongBits(velocity.get(i));
@@ -54,8 +73,10 @@ public final class OrbitPrecision {
     }
 
     public static OrbitPrecision restore(long[] data, Vector3d actual, Vector3d speed) {
-        if (data.length != 9 || !actual.isFinite() || !speed.isFinite()) return null;
+        if (data.length != 10 || !actual.isFinite() || !speed.isFinite()) return null;
         var state = new OrbitPrecision(actual, speed);
+        state.yOffset = Double.longBitsToDouble(data[9]);
+        if (!Double.isFinite(state.yOffset)) return null;
         for (int i = 0; i < 3; i++) {
             state.position.setComponent(i, Double.longBitsToDouble(data[i]));
             state.velocity.setComponent(i, Double.longBitsToDouble(data[3 + i]));
@@ -65,7 +86,13 @@ public final class OrbitPrecision {
         if (!state.position.isFinite() || !state.velocity.isFinite() || !state.remainder.isFinite()
                 || state.position.distance(actual) > Math.max(0.0001, 2 * ulp(actual))
                 || state.velocity.distance(speed) > 2 * ulp(speed)
-                || state.remainder.length() > 2 * ulp(speed)) return null;
+                || state.remainder.length() > 2 * ulp(speed)) {
+            if (state.yOffset == 0) return null;
+            // A velocity edit invalidates the residual, not the body's height band.
+            state.position.set(actual);
+            state.velocity.set(speed);
+            state.remainder.zero();
+        }
         return state;
     }
 }

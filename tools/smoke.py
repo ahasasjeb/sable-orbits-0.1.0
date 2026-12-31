@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Smoke-test a fresh, disposable NeoForge server: python3 tools/smoke.py SERVER_DIR."""
+import atexit
 import os
 from pathlib import Path
 from queue import Queue, Empty
@@ -19,7 +20,10 @@ properties = dict(line.split('=',1) for line in properties_path.read_text().spli
 if properties.get('server-ip') not in ('127.0.0.1', '::1'):
     raise SystemExit('Set server-ip=127.0.0.1 in the disposable server before running this test.')
 if (directory / properties.get('level-name', 'world')).exists():
-    raise SystemExit('Use a fresh disposable server directory; this test creates blocks in Space.')
+    raise SystemExit('Use a fresh disposable server directory; this test assembles orbital blocks in the Overworld.')
+original_properties = properties_path.read_bytes()
+atexit.register(properties_path.write_bytes, original_properties)
+properties_path.write_bytes(original_properties + b'\nlevel-type=sable_orbits:planetary\n')
 java = os.environ.get('JAVA_HOME', '') + '/bin/java' if os.environ.get('JAVA_HOME') else 'java'
 server = subprocess.Popen(
     [java, '-Xms512M', '-Xmx2G',
@@ -56,7 +60,7 @@ def send(command):
 success = False
 try:
     wait(r'Done \([0-9.]+s\)!', 180)
-    send('execute in sable_orbits:space positioned 0 120 0 run sableorbit demo')
+    send('execute in minecraft:overworld positioned 160000 160 25000 run sableorbit demo')
     start_line = wait(r'DEMO_START.*masses ', 60)
     mass_a, mass_b = map(float, re.search(r'masses ([\d.]+):([\d.]+)', start_line).groups())
     assert abs(mass_a / mass_b - 4) < .01, start_line
@@ -66,22 +70,22 @@ try:
         assert m, line
         turns, lo, hi, start, drift = map(float,m.groups())
         assert turns >= turn and lo/start > .95 and hi/start < 1.05 and drift < .10, line
-    send('execute in sable_orbits:space run forceload add 128 128')
+    send('execute in minecraft:overworld run forceload add 160128 25000')
     wait(r'Marked chunk')
     sleep(3)
-    send('execute in sable_orbits:space run fill 128 100 128 129 100 128 minecraft:cobblestone')
+    send('execute in minecraft:overworld run fill 160128 100 25000 160129 100 25000 minecraft:cobblestone')
     wait(r'Successfully filled 2 block')
-    send('execute in sable_orbits:space run sableorbit assemble 129 100 128 128 100 128')
+    send('execute in minecraft:overworld run sableorbit assemble 160129 100 25000 160128 100 25000')
     wait(r'Assembled 2 blocks\. UUID:')
-    send('execute in sable_orbits:space if block 128 100 128 minecraft:air if block 129 100 128 minecraft:air run say ORBIT_SOURCE_CLEARED')
+    send('execute in minecraft:overworld if block 160128 100 25000 minecraft:air if block 160129 100 25000 minecraft:air run say ORBIT_SOURCE_CLEARED')
     wait(r'ORBIT_SOURCE_CLEARED')
-    send('execute in sable_orbits:space run setblock 132 100 128 minecraft:stone')
+    send('execute in minecraft:overworld run setblock 160132 100 25000 minecraft:stone')
     wait(r'Changed the block')
-    send('execute in sable_orbits:space run setblock 134 100 128 minecraft:stone')
+    send('execute in minecraft:overworld run setblock 160134 100 25000 minecraft:stone')
     wait(r'Changed the block')
-    send('execute in sable_orbits:space run sableorbit assemble 132 100 128 134 100 128')
+    send('execute in minecraft:overworld run sableorbit assemble 160132 100 25000 160134 100 25000')
     wait(r'Select one face-connected structure')
-    send('execute in sable_orbits:space if block 132 100 128 minecraft:stone if block 134 100 128 minecraft:stone run say ORBIT_REJECT_PRESERVED')
+    send('execute in minecraft:overworld if block 160132 100 25000 minecraft:stone if block 160134 100 25000 minecraft:stone run say ORBIT_REJECT_PRESERVED')
     wait(r'ORBIT_REJECT_PRESERVED')
     success = True
 finally:

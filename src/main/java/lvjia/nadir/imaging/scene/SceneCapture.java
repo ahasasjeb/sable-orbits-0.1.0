@@ -8,7 +8,9 @@ import lvjia.nadir.mixin.CameraChunkAccess;
 import lvjia.nadir.satellite.SolarTracking;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.Fragments;
+import lvjia.nadir.universe.OrbitalSpace;
 import lvjia.nadir.universe.SolarSystem;
+import lvjia.nadir.world.PlanetaryWorld;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.QuartPos;
@@ -64,7 +66,7 @@ public final class SceneCapture {
     private final long bytes;
     private final SceneLighting lighting;
 
-    private record Rock(List<Fragments.Piece> shape, long mask, Vector3d anchor, Quaterniond rotation) {}
+    private record Rock(List<Fragments.Piece> shape, long mask, Vector3d anchor, Quaterniond rotation, double scale) {}
     private SceneCapture(SceneView view, List<CameraFrame.Cube> fixed, List<FrozenVolume> volumes,
                         List<Rock> rocks, long bytes, SceneLighting lighting) {
         this.view = view;
@@ -98,31 +100,48 @@ public final class SceneCapture {
         var rocks = new ArrayList<Rock>();
         var loaded = new LoadedOnly(level, container);
         var worldPose = new SceneView.Pose(null);
+        if (solar != null) {
+            worldPose.position.y = OrbitalSpace.offset(level, eye.y);
+        }
+        boolean planetary = PlanetaryWorld.isSurface(level);
         var parent = new FrozenVolume(worldPose, level.getMinBuildHeight(), level.getHeight(), null, null, null);
         // getChunks() only exposes the current visible holder map. Never invoke getChunk(), add
         // tickets, join a chunk future, or render Sable's storage coordinates as real-space blocks.
         var holders = ((CameraChunkAccess) level.getChunkSource().chunkMap).sableOrbits$cameraChunks();
         for (var h : holders) {
             if (container != null && container.inBounds(h.getPos())) continue;
+            if (planetary && (solar != null) != PlanetaryWorld.inOrbit(level,
+                    h.getPos().getMiddleBlockX(), h.getPos().getMiddleBlockZ())) continue;
             var chunk = h.getFullChunkFuture().getNow(ChunkHolder.UNLOADED_LEVEL_CHUNK).orElse(null);
             if (chunk != null) parent.capture(chunk, view, loaded, budget);
         }
         if (!parent.empty()) volumes.add(parent);
         var sun = solar == null || container == null ? null : solar.sun(container);
         var sunlight = sun == null || sun.getMassTracker().isInvalid() ? null : Nadir.center(sun);
-        var lighting = SceneLighting.capture(level, container, eye, sunlight);
+        var lighting = SceneLighting.capture(level, container, eye, sunlight, solar != null);
         Map<ServerSubLevel,SceneView.Pose> poses = new IdentityHashMap<>();
         for (var body : container == null ? List.<ServerSubLevel>of() : container.getAllSubLevels()) {
             if (body.isRemoved()) continue;
+            if (planetary && (solar != null) != OrbitalSpace.active(body)) continue;
             var pose = new SceneView.Pose(body.logicalPose());
+            if (solar != null) OrbitalSpace.global(body, pose.position);
             poses.put(body, pose);
             var type = solar == null ? null : solar.typeOf(body);
-            if (type != null && type.side > 0) {
-                var center = Celestial.center(body, body.logicalPose(), type.side);
+            if (!planetary && type != null && type.namedAsteroid()) {
+                if (view.visible(pose.position, type.diameter())) {
+                    budget.add(256);
+                    var shape = Fragments.shape(type, body.getUniqueId());
+                    rocks.add(new Rock(shape, Fragments.fullMask(shape.size()), pose.position, pose.rotation,
+                            Fragments.modelScale(type, shape)));
+                }
+                continue;
+            }
+            if (!planetary && type != null && type.side > 0) {
+                var center = Celestial.center(body, body.logicalPose());
                 var half = pose.half(type.side * .5, type.side * .5, type.side * .5);
                 if (view.visible(center, half.length())) {
                     budget.add(384);
-                    fixed.add(new CameraFrame.Cube(center, pose.rotation, half, type.ordinal(), 0, type == Celestial.SUN));
+                    fixed.add(new CameraFrame.Cube(center, pose.rotation, half, type.textureIndex(), 0, type == Celestial.SUN));
                 }
             }
             var kit = type == Celestial.SATELLITE ? body.getPlot().getCenterBlock() : null;
@@ -130,7 +149,7 @@ public final class SceneCapture {
             if (kit != null) {
                 var craft = solar.users.craft.get(body.getUniqueId());
                 var panels = craft == null ? null : craft.panels();
-                var center = Celestial.center(body, body.logicalPose(), 1);
+                var center = Celestial.center(body, body.logicalPose());
                 left = panels != null ? panels.wing(-1).rotation() : new Quaterniond(SolarTracking.orientation(
                         sunlight, center, new Quaternionf(pose.rotation), -1));
                 right = panels != null ? panels.wing(1).rotation() : new Quaterniond(SolarTracking.orientation(
@@ -146,6 +165,7 @@ public final class SceneCapture {
                 continue; // particles/interaction markers are not solid models
             var p = entity.chunkPosition();
             boolean storage = container != null && container.inBounds(p);
+            if (!storage && planetary && (solar != null) != PlanetaryWorld.inOrbit(entity)) continue;
             var plot = storage ? container.getPlot(p) : null;
             if (storage && plot == null) continue;
             // A player standing on a ship often already has world-space coordinates. Only convert
@@ -159,6 +179,9 @@ public final class SceneCapture {
             if (!(box.getXsize() > 0 && box.getYsize() > 0 && box.getZsize() > 0)) continue;
             var c = box.getCenter();
             var center = pose.world(c.x, c.y, c.z);
+            if (solar != null && !storage) {
+                center.y = c.y + OrbitalSpace.offset(entity);
+            }
             var half = pose.half(box.getXsize() * .5, box.getYsize() * .5, box.getZsize() * .5);
             if (!view.visible(center, half.length())) continue;
             budget.add(384);
@@ -170,7 +193,7 @@ public final class SceneCapture {
             if (!view.visible(anchor, Fragments.MAX_RADIUS)) continue;
             budget.add(256);
             rocks.add(new Rock(Fragments.shape(rock.type(), rock.id()), rock.pieces(), anchor,
-                    new Quaterniond(rock.rotation()).normalize()));
+                    new Quaterniond(rock.rotation()).normalize(), 1));
         }
         return new SceneCapture(view, fixed, volumes, rocks, budget.used, lighting);
     }
@@ -202,12 +225,12 @@ public final class SceneCapture {
                 if (i >= rock.shape.size()) break;
                 var p = rock.shape.get(i);
                 var off = p.offset();
-                var center = rock.rotation.transform(new Vector3d(off.getX(), off.getY(), off.getZ())).add(rock.anchor);
-                if (!view.visible(center, Math.sqrt(.75))) continue;
+                var center = rock.rotation.transform(new Vector3d(off.getX(), off.getY(), off.getZ())).mul(rock.scale).add(rock.anchor);
+                if (!view.visible(center, Math.sqrt(.75) * rock.scale)) continue;
                 var look = materials.computeIfAbsent(p.block(), block ->
                         BlockAppearance.sample(block.defaultBlockState(), EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
                 var m = look.material();
-                result.add(new CameraFrame.Cube(center, rock.rotation, new Vector3d(.5), -1, m.color(), false,
+                result.add(new CameraFrame.Cube(center, rock.rotation, new Vector3d(.5 * rock.scale), -1, m.color(), false,
                         m.opacity(), CameraFrame.ALL_FACES, m.thermal()));
             }
         }

@@ -1,7 +1,0 @@
-{
-  "selector": "sable_orbits:star_shell",
-  "priority": 2000,
-  "properties": {
-    "sable:mass": 56
-  }
-}

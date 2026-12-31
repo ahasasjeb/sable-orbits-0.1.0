@@ -15,6 +15,9 @@ import lvjia.nadir.satellite.SatelliteSounds;
 import lvjia.nadir.satellite.SolarTracking;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.Fragments;
+import lvjia.nadir.universe.OrbitMath;
+import lvjia.nadir.world.Atmosphere;
+import lvjia.nadir.world.PlanetaryWorld;
 import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -44,7 +47,6 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
-import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
@@ -65,11 +67,10 @@ import static lvjia.nadir.universe.Celestial.*;
 public final class SpaceRenderer extends DimensionSpecialEffects {
     private static final ResourceLocation SKY = texture("milky_way");
     private static final ResourceLocation BODIES = texture("surfaces");
-    private static final ResourceLocation WATER_TEXTURE = ResourceLocation.withDefaultNamespace("block/water_still");
     private static final ModelResourceLocation PANEL = ModelResourceLocation.standalone(
             ResourceLocation.fromNamespaceAndPath(Nadir.ID, "block/solar_panel"));
     private static final int ROWS = Celestial.ATLAS_ROWS;
-    private static final double FRAGMENT_DETAIL_RANGE_SQUARED = 96 * 96;
+    private static final double FRAGMENT_DETAIL_RANGE = 96;
     // Front, right, back, left, north pole, south pole. Each row matches the cube-map generator.
     private static final int[][] CORNERS = {
             {6, 7, 5, 4}, {7, 3, 1, 5}, {3, 2, 0, 1}, {2, 6, 4, 0}, {2, 3, 7, 6}, {4, 5, 1, 0}
@@ -80,8 +81,10 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     };
     private static WeakReference<ClientLevel> world = new WeakReference<>(null);
     private static final Map<UUID, Entry> previous = new HashMap<>();
+    private static final PlanetSky SURFACE = new PlanetSky();
     private static List<Entry> current = List.of();
     private static Entry sunTarget;
+    private static double yOffset;
     private static long received;
     private static long nextJetSound;
     private static long nextRequest;
@@ -98,6 +101,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         SystemSnapshot.clientHandler = SpaceRenderer::receive;
         OrbitFrame.clientHandler = SpaceRenderer::predict;
         event.register(Nadir.SPACE, new SpaceRenderer());
+        event.register(PlanetaryWorld.SURFACE, SURFACE);
     }
 
     @SubscribeEvent
@@ -107,7 +111,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
 
     static void receive(SystemSnapshot packet) {
         ClientLevel level = Minecraft.getInstance().level;
-        if (level == null || !level.dimension().location().equals(Nadir.SPACE)) return;
+        if (level == null || !Nadir.isSpace(level)) return;
         if (level != world.get()) {
             clearPredictions();
             nextJetSound = 0;
@@ -118,6 +122,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         }
         world = new WeakReference<>(level);
         current = packet.entries();
+        yOffset = packet.yOffset();
         received = level.getGameTime();
         sunTarget = null;
         for (Entry entry : current) {
@@ -131,7 +136,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     // Emit locally at the snapshot cadence instead of sending individual particle packets.
     private static void exhaust(ClientLevel level, Entry entry) {
         var camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
-        var center = entry.center();
+        Vector3d center = localPosition(entry.center());
         if ((entry.pieces() & 1) == 0 || center.distanceSquared(camera.x, camera.y, camera.z) > 48 * 48) return;
         // One spatial hiss for a group of jets, with a cooldown even during long burns.
         if (entry.jets() != 0 && received >= nextJetSound && center.distanceSquared(camera.x, camera.y, camera.z) < 256) {
@@ -155,7 +160,9 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     public static void unload(LevelEvent.Unload event) {
         if (event.getLevel() != world.get()) return;
         world.clear();
+        SURFACE.clear();
         sunTarget = null;
+        yOffset = 0;
         current = List.of();
         previous.clear();
         clearPredictions();
@@ -191,13 +198,34 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     }
 
     @SubscribeEvent
+    public static void prepareCamera(ViewportEvent.ComputeCameraAngles event) {
+        var client = Minecraft.getInstance();
+        var level = client.level;
+        if (level != null && level.effects() == SURFACE && event.getCamera() == client.gameRenderer.getMainCamera()) {
+            SURFACE.prepare(level, event);
+        }
+    }
+
+    private static Vector3d localPosition(Vector3d global) {
+        return new Vector3d(global.x, global.y - yOffset, global.z);
+    }
+
+    static Vec3 orbitalEye(ClientLevel level, Vec3 pos) {
+        return new Vec3(pos.x, pos.y + yOffset, pos.z);
+    }
+
+    @SubscribeEvent
     public static void vacuumFog(ViewportEvent.RenderFog event) {
         ClientLevel level = Minecraft.getInstance().level;
-        if (level == null || !level.dimension().location().equals(Nadir.SPACE)
-                || event.getType() != FogType.NONE) return;
+        if (level == null || !Nadir.isSpace(level) || event.getType() != FogType.NONE) return;
         float far = Minecraft.getInstance().gameRenderer.getDepthFar();
-        event.setNearPlaneDistance(far * 0.9f);
-        event.setFarPlaneDistance(far);
+        if (level.effects() == SURFACE) {
+            if (!SURFACE.active()) return;
+            SURFACE.fog(event, far);
+        } else {
+            event.setNearPlaneDistance(far * 0.9f);
+            event.setFarPlaneDistance(far);
+        }
         event.setCanceled(true);
     }
 
@@ -212,42 +240,65 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     @Override
     public boolean renderSky(ClientLevel level, int ticks, float partial, Matrix4f view, Camera camera,
                              Matrix4f projection, boolean foggy, Runnable setupFog) {
+        Vec3 eye = orbitalEye(level, camera.getPosition());
+        drawSky(level, view, projection, eye, camera.rotation(), frame(level, partial, true), 1);
+        setupFog.run();
+        return true;
+    }
+
+    static void drawSky(ClientLevel level, Matrix4f view, Matrix4f projection, Vec3 eye, Quaternionf billboard,
+                        List<Entry> bodies, float visibility) {
         RenderSystem.disableCull();
+        RenderSystem.disableBlend();
         RenderSystem.setShaderColor(1, 1, 1, 1);
         RenderSystem.depthMask(false);
         RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-        RenderSystem.setShaderTexture(0, SKY);
-        BufferBuilder sky = quads(DefaultVertexFormat.POSITION_TEX_COLOR);
-        cube(sky, new Matrix4f(view).scale(48), 0, 1, null);
-        BufferUploader.drawWithShader(sky.buildOrThrow());
+        boolean planetary = level.effects() == SURFACE;
+        float galaxy = planetary ? SURFACE.galaxyVisibility() : 1;
+        if (galaxy > 0) {
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.setShaderColor(1, 1, 1, galaxy);
+            RenderSystem.setShaderTexture(0, SKY);
+            BufferBuilder sky = quads(DefaultVertexFormat.POSITION_TEX_COLOR);
+            cube(sky, new Matrix4f(view).scale(48), 0, 1, null);
+            BufferUploader.drawWithShader(sky.buildOrThrow());
+            RenderSystem.setShaderColor(1, 1, 1, 1);
+            RenderSystem.disableBlend();
+        }
         RenderSystem.depthMask(true);
-        if (level == world.get() && !current.isEmpty()) {
+        if (!bodies.isEmpty()) {
             RenderSystem.enableDepthTest();
-            drawSystem(level, partial, view, camera, projection);
+            float daylight = planetary ? SURFACE.daylight() * (1 - galaxy) : 0;
+            if (planetary) {
+                RenderSystem.enableBlend();
+                RenderSystem.defaultBlendFunc();
+                RenderSystem.setShaderColor(1, 1, 1, visibility);
+            }
+            Minecraft client = Minecraft.getInstance();
+            var lens = new SkyProjection(view, projection, eye, billboard,
+                    client.getMainRenderTarget().height, client.gameRenderer.getDepthFar());
+            drawSystem(lens, bodies, daylight, planetary);
+            RenderSystem.setShaderColor(1, 1, 1, 1);
         }
         RenderSystem.enableCull();
-        setupFog.run();
-        return true;
     }
 
     private static BufferBuilder quads(VertexFormat format) {
         return Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, format);
     }
 
-    private static Entry interpolate(ClientLevel level, Entry target, float partial, float alpha) {
-        var container = SubLevelContainer.getContainer(level);
-        if (container != null && container.getSubLevel(target.id()) instanceof ClientSubLevel body) {
-            if (target.vanilla() || target.type() == WATER) return null; // Sable renders the live, editable block mesh.
-            if (level.tickRateManager().isFrozen()) return target;
-            var pose = body.renderPose(partial);
-            return new Entry(target.id(), target.type(), Celestial.center(body, pose, target.side()),
-                    new Quaternionf(pose.orientation()), 0, target.side());
-        }
+    private static Entry interpolate(ClientLevel level, Entry target, float alpha, boolean orbit) {
         Entry from = previous.get(target.id());
-        if (from == null || level.tickRateManager().isFrozen()) return target;
-        return new Entry(target.id(), target.type(), from.center().lerp(target.center(), alpha, new Vector3d()),
-                from.rotation().slerp(target.rotation(), alpha, new Quaternionf()), target.pieces(), target.side(),
-                target.jets(), target.panels());
+        if (level.tickRateManager().isFrozen()) return target;
+        if (from == null) from = target;
+        // A four-tick interpolation delay can put a fast planet ahead of the
+        // camera during ascent. Match the observer's translating frame in orbit.
+        Vector3d center = orbit && !target.type().fragment()
+                ? new Vector3d(target.center()).fma(alpha * 0.2, target.velocity())
+                : from.center().lerp(target.center(), alpha, new Vector3d());
+        return new Entry(target.id(), target.type(), center, from.rotation().slerp(target.rotation(), alpha, new Quaternionf()),
+                target.pieces(), target.side(), target.jets(), target.panels(), target.mass(), target.velocity());
     }
 
     // Sable draws the fixed mounts and any player construction. Only the two cell
@@ -261,7 +312,8 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         var container = SubLevelContainer.getContainer(level);
         if (container == null) return;
         for (Entry target : current) {
-            if (target.type() == SATELLITE && container.getSubLevel(target.id()) instanceof ClientSubLevel craft)
+            if (target.type() == SATELLITE
+                    && container.getSubLevel(target.id()) instanceof ClientSubLevel craft)
                 drawPanels(event, client, level, craft, target);
         }
     }
@@ -270,11 +322,11 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
                                    ClientSubLevel craft, Entry satelliteTarget) {
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         var pose = craft.renderPose(partial);
-        Vector3d core = Celestial.center(craft, pose, 1);
+        Vector3d core = Celestial.center(craft, pose);
         if (!event.getFrustum().isVisible(new AABB(core.x - 2, core.y - 2, core.z - 2,
                 core.x + 2, core.y + 2, core.z + 2))) return;
         float alpha = Math.clamp((level.getGameTime() - received + partial) / 4, 0, 1);
-        Vector3d sun = interpolate(level, sunTarget, partial, alpha).center();
+        Vector3d sun = localPosition(interpolate(level, sunTarget, alpha, true).center());
         Quaternionf rotation = new Quaternionf(pose.orientation());
         Vec3 eye = event.getCamera().getPosition();
         var stack = event.getPoseStack();
@@ -302,23 +354,119 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         buffers.endBatch(layer);
     }
 
-    private static void drawSystem(ClientLevel level, float partial, Matrix4f view, Camera camera, Matrix4f projection) {
-        Vec3 eye = camera.getPosition();
+    static List<Entry> frame(ClientLevel level, float partial, boolean orbit) {
+        if (level != world.get() || current.isEmpty()) return List.of();
         float alpha = Math.clamp((level.getGameTime() - received + partial) / 4, 0, 1);
         List<Entry> bodies = new ArrayList<>(current.size());
-        Vector3d sun = null;
+        var container = orbit ? SubLevelContainer.getContainer(level) : null;
         for (Entry target : current) {
-            Entry entry = interpolate(level, target, partial, alpha);
-            if (entry == null) continue;
-            bodies.add(entry);
-            if (entry.type() == SUN) sun = entry.center();
+            if (container != null && target.vanilla() && !target.type().namedAsteroid()
+                    && container.getSubLevel(target.id()) instanceof ClientSubLevel) continue;
+            bodies.add(interpolate(level, target, alpha, orbit));
         }
+        return bodies;
+    }
 
+    private static void drawSystem(SkyProjection lens, List<Entry> bodies, float daylight, boolean planetary) {
+        Vector3d sun = null;
+        for (Entry entry : bodies) if (entry.type() == SUN) sun = entry.center();
+
+        // Very close to the photosphere a whole Sun scaled below the far
+        // plane can put the visible face inside vanilla's 5 cm near clip.
+        Matrix4f saved = RenderSystem.getProjectionMatrix();
+        boolean nearSun = sun != null && lens.far < 400
+                && sun.distance(lens.eye.x, lens.eye.y, lens.eye.z) < SUN.side;
+        if (nearSun) {
+            float ratio = 1f / 8;
+            Matrix4f closer = new Matrix4f(saved).m22(-1 + (saved.m22() + 1) * ratio).m32(saved.m32() * ratio);
+            RenderSystem.setProjectionMatrix(closer, RenderSystem.getVertexSorting());
+        }
+        drawDistantBodies(lens, bodies, sun);
+        drawFragments(lens, bodies, sun, daylight);
+
+        RenderSystem.depthMask(false);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        if (Minecraft.getInstance().getDebugOverlay().showDebugScreen()) {
+            drawPredictions(lens);
+        } else if (nextRequest != 0 || lastFrame != null) {
+            clearPredictions();
+        }
+        BufferBuilder glow = quads(DefaultVertexFormat.POSITION_COLOR);
+        for (Entry entry : bodies) {
+            Celestial type = entry.type();
+            if (type == SATURN && sun != null && daylight < 1) SaturnRings.draw(glow, lens, entry, sun);
+            if (type.fragment()) continue;
+            double distance = lens.distance(entry);
+            double radius = SkyProjection.extent(entry);
+            if (type == SATELLITE && distance > FRAGMENT_DETAIL_RANGE
+                    || type != SATELLITE && lens.unresolved(entry, distance)) {
+                if (sun != null) point(glow, lens, entry, distance, sun, daylight);
+            } else if (type == SUN || type == EARTH && !planetary) {
+                Matrix4f transform = lens.relative(entry, distance, radius).rotate(lens.billboard);
+                halo(glow, transform, type, entry.side());
+            } else if (planetary && !entry.vanilla() && daylight < 1) {
+                limb(glow, lens, entry, distance, daylight);
+            }
+        }
+        var data = glow.build();
+        if (data != null) BufferUploader.drawWithShader(data);
+        RenderSystem.disableBlend();
+        RenderSystem.depthMask(true);
+        if (nearSun) RenderSystem.setProjectionMatrix(saved, RenderSystem.getVertexSorting());
+    }
+
+    // Draw only the exiting faces of the atmosphere. The opaque terrain depth
+    // masks the centre, leaving a thin illuminated rim along the actual cube.
+    private static void limb(BufferBuilder mesh, SkyProjection lens, Entry body, double distance, float daylight) {
+        double half = body.side() * 0.5;
+        if (half * lens.focalPixels < 6 * distance) return;
+        double radius = SkyProjection.extent(body);
+        if (!lens.visible(body, distance, radius)) return;
+        var base = Atmosphere.atAltitude(body.type(), 0);
+        if (base.opacity() < 0.05) return;
+        var eye = new Vector3d(lens.eye.x, lens.eye.y, lens.eye.z).sub(body.center());
+        body.rotation().transformInverse(eye);
+        double height = Math.min(body.type().radiusKm() * 0.045, body.type() == EARTH ? 120 : 560);
+        Matrix4f matrix = lens.relative(body, distance, radius).rotate(body.rotation());
+        for (int i = 1; i <= 6; i++) {
+            double km = height * i / 6;
+            var air = Atmosphere.atAltitude(body.type(), km);
+            float outer = (float) (half + km / OrbitMath.KM_PER_BLOCK);
+            int alpha = (int) (60 * air.opacity() * (1 - daylight) * (1 - i / 7.0));
+            if (alpha == 0 || Math.abs(eye.get(eye.maxComponent())) < outer) break;
+            int color = air.skyColor() | alpha << 24;
+            for (int face = 0; face < 6; face++) {
+                Vector3f normal = NORMALS[face];
+                if (eye.dot(normal.x, normal.y, normal.z) >= outer) continue;
+                for (int corner : CORNERS[face]) {
+                    float x = (corner & 1) == 0 ? -outer : outer;
+                    float y = (corner & 2) == 0 ? -outer : outer;
+                    float z = (corner & 4) == 0 ? -outer : outer;
+                    mesh.addVertex(matrix, x, y, z).setColor(color);
+                }
+            }
+        }
+    }
+
+    private static boolean trackedPlanet(Entry entry) {
+        if (entry.mass() <= 0) return false;
+        var level = world.get();
+        var container = level == null ? null : SubLevelContainer.getContainer(level);
+        return container != null && container.getSubLevel(entry.id()) instanceof ClientSubLevel;
+    }
+
+    private static void drawDistantBodies(SkyProjection lens, List<Entry> bodies, Vector3d sun) {
         RenderSystem.setShaderTexture(0, BODIES);
         BufferBuilder mesh = quads(DefaultVertexFormat.POSITION_TEX_COLOR);
         for (Entry entry : bodies) {
-            if (entry.vanilla() || entry.type() == WATER) continue;
-            Matrix4f transform = relative(view, eye, entry.center()).rotate(entry.rotation()).scale(entry.side() / 2f);
+            if (entry.vanilla() || trackedPlanet(entry)) continue;
+            if (SURFACE.clouds() > .5f && (entry.type() == SUN || entry.type() == MOON)) continue;
+            double distance = lens.distance(entry);
+            double radius = SkyProjection.extent(entry);
+            if (lens.unresolved(entry, distance) || !lens.visible(entry, distance, radius)) continue;
+            Matrix4f transform = lens.relative(entry, distance, radius).rotate(entry.rotation()).scale((float) (entry.side() * 0.5));
             Vector3f light = null;
             if (sun != null && entry.type() != SUN) {
                 Vector3d direction = sun.sub(entry.center(), new Vector3d());
@@ -326,35 +474,45 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
                     light = entry.rotation().transformInverse(direction.normalize().get(new Vector3f()));
                 }
             }
-            cube(mesh, transform, entry.type().ordinal(), ROWS, light);
+            cube(mesh, transform, entry.type().textureIndex(), ROWS, light);
         }
         var surfaces = mesh.build();
         if (surfaces != null) BufferUploader.drawWithShader(surfaces);
-        drawFragments(view, eye, projection, bodies, sun);
-
-        RenderSystem.depthMask(false);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        if (Minecraft.getInstance().getDebugOverlay().showDebugScreen()) {
-            drawPredictions(view, eye);
-        } else if (nextRequest != 0 || lastFrame != null) {
-            clearPredictions();
-        }
-        BufferBuilder glow = quads(DefaultVertexFormat.POSITION_COLOR);
-        for (Entry entry : bodies) {
-            if (entry.type() == SUN || entry.type() == EARTH) {
-                Matrix4f transform = relative(view, eye, entry.center()).rotate(camera.rotation());
-                halo(glow, transform, entry.type(), entry.side());
-            }
-        }
-        var data = glow.build();
-        if (data != null) BufferUploader.drawWithShader(data);
-        RenderSystem.disableBlend();
-        RenderSystem.depthMask(true);
     }
 
-    private static void drawPredictions(Matrix4f view, Vec3 eye) {
+    private static void point(BufferBuilder mesh, SkyProjection lens, Entry body, double distance,
+                              Vector3d sun, float daylight) {
+        if (distance <= 0 || !lens.visible(body, distance, 0)) return;
+        float alpha;
+        int rgb;
+        if (body.type() == SATELLITE) {
+            if ((body.pieces() & 1) == 0) return;
+            // The three interactive blocks would span thousands of kilometres
+            // if used literally in the surface sky. Show the moving glint instead.
+            alpha = (float) Math.min(1, 40 / distance) * (1 - 0.45f * daylight);
+            rgb = 0xc2ecff;
+        } else {
+            if (daylight == 1 && body.type() != SUN && body.type() != MOON) return;
+            Vector3d light = sun.sub(body.center(), new Vector3d());
+            double lightDistance = light.length();
+            double cosine = lightDistance == 0 ? 1 : light.dot(lens.eye.x - body.center().x,
+                    lens.eye.y - body.center().y, lens.eye.z - body.center().z) / (lightDistance * distance);
+            double magnitude = SkyProjection.magnitude(body.type(), lightDistance, distance, cosine);
+            alpha = (float) Math.clamp((7 - magnitude) / 8, 0, 1);
+            if (body.type() != SUN) alpha *= 1 - (body.type() == MOON ? 0.55f : 1) * daylight;
+            rgb = orbitColor(body.type());
+        }
+        if (alpha < 0.04f) return;
+        int color = rgb | ((int) (alpha * 255) << 24);
+        Matrix4f at = lens.relative(body, distance, 0).rotate(lens.billboard);
+        float r = (float) ((0.55 + 0.6 * alpha) * distance / lens.focalPixels);
+        mesh.addVertex(at, -r, -r, 0).setColor(color);
+        mesh.addVertex(at, r, -r, 0).setColor(color);
+        mesh.addVertex(at, r, r, 0).setColor(color);
+        mesh.addVertex(at, -r, r, 0).setColor(color);
+    }
+
+    private static void drawPredictions(SkyProjection lens) {
         if (prediction != null && prediction.isDone()) {
             paths = prediction.join();
             prediction = null;
@@ -369,7 +527,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         if (paths.isEmpty()) return;
 
         BufferBuilder lines = Tesselator.getInstance().begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
-        double far = Minecraft.getInstance().gameRenderer.getDepthFar() * 0.75;
+        Vec3 eye = lens.eye;
         Vector3d offset = new Vector3d();
         Vector3f from = new Vector3f();
         for (var path : paths) {
@@ -378,19 +536,19 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
             double distance = points.getFirst().distance(eye.x, eye.y, eye.z);
             boolean fragment = type != null && type.fragment();
             if (fragment && distance > 1200) continue;
-            if (type != null && type.primary != null && distance > 2400) continue;
+            if (type != null && type.primary != null && distance > lens.focalPixels * type.semiMajorAxisKm() * 0.002) continue;
             int rgb = orbitColor(type);
             int opacity = fragment ? 115 : 235;
             int previousColor = 0;
             for (int i = 0; i < points.size(); i++) {
                 offset.set(points.get(i)).sub(eye.x, eye.y, eye.z);
                 double length = offset.length();
-                if (length > far) offset.mul(far / length);
-                int alpha = (int) (opacity * (1.0 - (double) i / (points.size() - 1)));
+                offset.mul(lens.scale(length, 0));
+                int alpha = (int) (opacity * (1.0 - 0.8 * i / (points.size() - 1)));
                 int color = rgb | (alpha << 24);
                 if (i > 0) {
-                    lines.addVertex(view, from.x, from.y, from.z).setColor(previousColor);
-                    lines.addVertex(view, (float) offset.x, (float) offset.y, (float) offset.z).setColor(color);
+                    lines.addVertex(lens.view, from.x, from.y, from.z).setColor(previousColor);
+                    lines.addVertex(lens.view, (float) offset.x, (float) offset.y, (float) offset.z).setColor(color);
                 }
                 offset.get(from);
                 previousColor = color;
@@ -408,7 +566,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
             case MARS -> 0xff7554;
             case JUPITER -> 0xffad65;
             case URANUS -> 0x69ffdc;
-            case WATER, NEPTUNE -> 0x709dff;
+            case NEPTUNE -> 0x709dff;
             case ICE, MOON, PHOBOS, DEIMOS, IO, EUROPA, GANYMEDE, CALLISTO, ENCELADUS, DIMORPHOS,
                     TITAN, TITANIA, OBERON, TRITON, CHARON -> 0xc4eaff;
             case ASTEROID, TROJAN, KUIPER, DIDYMOS, EROS, VESTA, BENNU -> 0xe6bf96;
@@ -418,32 +576,27 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
     }
 
     // Beyond Sable's tracking distance use vanilla atlas sprites and the surviving pieces.
-    private static void drawFragments(Matrix4f view, Vec3 eye, Matrix4f projection, List<Entry> bodies, Vector3d sun) {
+    private static void drawFragments(SkyProjection lens, List<Entry> bodies,
+                                      Vector3d sun, float daylight) {
         RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_BLOCKS);
         BufferBuilder mesh = quads(DefaultVertexFormat.POSITION_TEX_COLOR);
         var renderer = Minecraft.getInstance().getBlockRenderer();
         Matrix4f transform = new Matrix4f();
-        Matrix4f origin = new Matrix4f();
-        FrustumIntersection frustum = new FrustumIntersection(new Matrix4f(projection).mul(view));
-        double far = Minecraft.getInstance().gameRenderer.getDepthFar() * 0.75;
         for (Entry entry : bodies) {
-            if (entry.type() == WATER) {
-                var sprite = Minecraft.getInstance().getTextureAtlas(TextureAtlas.LOCATION_BLOCKS).apply(WATER_TEXTURE);
-                transform.set(relative(view, eye, entry.center())).rotate(entry.rotation()).scale(entry.side() / 2f);
-                cube(mesh, transform, 0, 1, null, sprite);
-                continue;
-            }
+            if (daylight == 1) continue;
             long pieces = entry.pieces();
             if (!entry.vanilla() || pieces == 0) continue;
-            double x = entry.center().x - eye.x;
-            double y = entry.center().y - eye.y;
-            double z = entry.center().z - eye.z;
-            double distanceSquared = x * x + y * y + z * z;
-            float scale = (float) Math.min(1, far / Math.sqrt(distanceSquared));
-            if (!frustum.testSphere((float) (scale * x), (float) (scale * y), (float) (scale * z), 12 * scale)) continue;
-            origin.set(view).scale(scale).translate((float) x, (float) y, (float) z).rotate(entry.rotation());
+            double distance = lens.distance(entry);
+            boolean named = entry.type().namedAsteroid();
+            if (entry.type() == SATELLITE && distance > FRAGMENT_DETAIL_RANGE) continue;
+            if (named && lens.unresolved(entry, distance)) continue;
+            double radius = named ? SkyProjection.extent(entry) : 12;
+            if (!lens.visible(entry, distance, radius)) continue;
+            Matrix4f origin = lens.relative(entry, distance, radius).rotate(entry.rotation());
             var shape = Fragments.shape(entry.type(), entry.id());
-            if (entry.type() != SATELLITE && distanceSquared > FRAGMENT_DETAIL_RANGE_SQUARED) {
+            if (named) {
+                origin.scale((float) Fragments.modelScale(entry.type(), shape));
+            } else if (distance > FRAGMENT_DETAIL_RANGE) {
                 var block = shape.get(Long.numberOfTrailingZeros(pieces)).block();
                 var sprite = renderer.getBlockModel(block.defaultBlockState()).getParticleIcon();
                 transform.set(origin).scale((float) Math.cbrt(Long.bitCount(pieces)) * 0.5f);
@@ -469,22 +622,12 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         if (data != null) BufferUploader.drawWithShader(data);
     }
 
-    // Scale both translation and geometry to retain angular size past the far clip plane.
-    private static Matrix4f relative(Matrix4f view, Vec3 eye, Vector3d center) {
-        Vector3d offset = center.sub(eye.x, eye.y, eye.z, new Vector3d());
-        double far = Minecraft.getInstance().gameRenderer.getDepthFar() * 0.75;
-        double distance = offset.length();
-        float scale = distance <= far ? 1 : (float) (far / distance);
-        return new Matrix4f(view).scale(scale).translate((float) offset.x, (float) offset.y, (float) offset.z);
-    }
-
     private static void cube(BufferBuilder mesh, Matrix4f transform, int row, int rows, Vector3f light) {
         cube(mesh, transform, row, rows, light, null);
     }
 
     private static void cube(BufferBuilder mesh, Matrix4f transform, int row, int rows, Vector3f light,
                              TextureAtlasSprite sprite) {
-        boolean water = sprite != null && WATER_TEXTURE.equals(sprite.contents().name());
         for (int face = 0; face < 6; face++) {
             float intensity = light == null ? 1 : 0.35f + 0.65f * Math.max(0, NORMALS[face].dot(light));
             for (int i = 0; i < 4; i++) {
@@ -499,9 +642,7 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
                     v = i >= 2 ? sprite.getV1() : sprite.getV0();
                     intensity = face == 4 ? 0.85f : 0.6f;
                 }
-                float red = water ? intensity * 0.25f : intensity;
-                float green = water ? intensity * 0.46f : intensity;
-                mesh.addVertex(transform, x, y, z).setUv(u, v).setColor(red, green, intensity, 1);
+                mesh.addVertex(transform, x, y, z).setUv(u, v).setColor(intensity, intensity, intensity, 1);
             }
         }
     }
@@ -538,9 +679,9 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         static int tint(boolean star, int band) { return COLORS[star ? 1 : 0][band]; }
     }
 
-    private static void halo(BufferBuilder mesh, Matrix4f matrix, Celestial type, int side) {
+    private static void halo(BufferBuilder mesh, Matrix4f matrix, Celestial type, double side) {
         boolean star = type == SUN;
-        float half = side * 0.5f;
+        float half = (float) (side * 0.5);
         for (int i = 0; i < Halo.SEGMENTS; i++) {
             float radius = half;
             int tint = Halo.tint(star, 0);

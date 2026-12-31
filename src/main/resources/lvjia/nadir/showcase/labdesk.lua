@@ -6,7 +6,7 @@ local buttons = {
 }
 local labels = {
   status="遥测", ellipse="椭圆轨道", optical="光学", infrared="红外",
-  ultraviolet="紫外", depth="深度", reset="恢复圆轨道"
+  ultraviolet="紫外", depth="深度", reset="恢复同步轨道"
 }
 local pending, operation, timeout, retry, preview
 local paper = colors.white
@@ -45,7 +45,7 @@ local function menu(note)
   line(5, "  3   拍摄地球")
   line(6, "  4   红外        5   紫外")
   line(7, "  6   深度图      7   测试推进器")
-  line(8, "  8   恢复圆轨道")
+  line(8, "  8   恢复同步轨道")
   line(9, "  9   切换半重力")
   line(10, "  0   命令行  hello / edit pulse", accent)
   line(12, note or "按数字键开始", orange)

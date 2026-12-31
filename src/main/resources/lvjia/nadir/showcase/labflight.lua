@@ -41,15 +41,15 @@ end
 local function perform(op)
   if op == "status" then return status() end
   if op == "ellipse" then
-    orbit.setOrbit("earth", 42, 0, 18, 0, 0.1)
+    orbit.setOrbit("earth", 84, 0, 18, 0, 0.1)
     orbit.attitude("track", "earth")
-    return "notice 半长轴 42  倾角 18  跟踪地球"
+    return "notice 半长轴 84  倾角 18  跟踪地球"
   end
   if op == "reset" then
-    orbit.setOrbit("earth", 32, 0)
+    orbit.setOrbit("earth", 42.164, 0, 9.2, 0, 0.012)
     orbit.attitude("level")
     orbit.setAvoidance(true)
-    return "notice 圆轨道 32  调平  避障开启"
+    return "notice 同步椭圆 42.164  调平  避障开启"
   end
   if bands[op] then return picture(op) end
 end

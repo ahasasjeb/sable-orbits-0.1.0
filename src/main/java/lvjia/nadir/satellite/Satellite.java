@@ -7,6 +7,7 @@ import lvjia.nadir.imaging.SatelliteCamera;
 import lvjia.nadir.universe.BeltData;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.FragmentPieces;
+import lvjia.nadir.universe.OrbitalSpace;
 import lvjia.nadir.universe.SolarSystem;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -24,7 +25,7 @@ public final class Satellite extends SavedData {
     private static final Direction[] NOZZLES = Direction.values();
     UUID craft;
     UUID target;
-    int radius = StationKeeping.DEFAULT_RADIUS;
+    double radius = StationKeeping.DEFAULT_AXIS;
     double phase;
     private final Vector3d position = new Vector3d();
     private final Vector3d velocity = new Vector3d();
@@ -32,17 +33,31 @@ public final class Satellite extends SavedData {
     private final Vector3d force = new Vector3d();
     private final Vector3d scratch = new Vector3d();
     private int jets;
+    private LandingMission landing;
+
+    public LandingMission landing() { return landing; }
+    public boolean onMission() { return landing != null && landing.active(); }
+    String mode() { return onMission() ? landing.mode() : mission; }
+
+    void startLanding(LandingMission plan) {
+        landing = plan;
+        attitude = "level";
+        tracking = null;
+        resume();
+        dirty();
+    }
 
     public UUID id() { return craft; }
     public UUID target() { return target; }
-    public int radius() { return radius; }
+    public double radius() { return radius; }
     public double eccentricity() { return eccentricity; }
     public SolarTracking.Panels panels() { return panels; }
 
-    public void launch(UUID id, UUID earth) {
+    public void launch(UUID id, UUID earth, double axis) {
         if (craft != null && !craft.equals(id)) discardCamera();
         craft = id;
-        configure(earth, StationKeeping.DEFAULT_RADIUS, 0);
+        configure(earth, axis, 0);
+        inclination = StationKeeping.DEFAULT_INCLINATION;
     }
 
     public static Satellite get(ServerLevel level) {
@@ -54,7 +69,7 @@ public final class Satellite extends SavedData {
         Satellite flight = new Satellite();
         if (tag.hasUUID("craft")) flight.craft = tag.getUUID("craft");
         if (tag.hasUUID("target")) flight.target = tag.getUUID("target");
-        flight.radius = Math.clamp(tag.getInt("radius"), 6, StationKeeping.MAX_RADIUS);
+        flight.radius = Math.clamp(tag.getDouble("axis"), 6, StationKeeping.MAX_RADIUS);
         double phase = tag.getDouble("phase");
         if (Double.isFinite(phase)) flight.phase = phase % Math.TAU;
         flight.inclination = angle(tag, "inclination");
@@ -62,6 +77,7 @@ public final class Satellite extends SavedData {
         double e = tag.getDouble("eccentricity");
         if (Double.isFinite(e)) flight.eccentricity = Math.clamp(e, 0, 0.85);
         flight.power.restore(tag.getDouble("charge"));
+        if (tag.contains("landing")) flight.landing = LandingMission.load(tag.getCompound("landing"));
         flight.camera.loadPrint(tag);
         if (tag.contains("panels")) {
             var data = tag.getCompound("panels");
@@ -85,12 +101,13 @@ public final class Satellite extends SavedData {
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         if (craft != null) tag.putUUID("craft", craft);
         if (target != null) tag.putUUID("target", target);
-        tag.putInt("radius", radius);
+        tag.putDouble("axis", radius);
         tag.putDouble("phase", phase);
         tag.putDouble("inclination", inclination);
         tag.putDouble("node", node);
         tag.putDouble("eccentricity", eccentricity);
         tag.putDouble("charge", power.charge);
+        if (landing != null) tag.put("landing", landing.save());
         var print = camera.printable();
         if (print != null) tag.put("print", print);
         if (owner != null) {
@@ -104,13 +121,14 @@ public final class Satellite extends SavedData {
         return tag;
     }
 
-    void configure(UUID target, int radius, double phase) {
+    void configure(UUID target, double radius, double phase) {
         this.target = target;
         resume();
         attitude = "level";
         tracking = null;
         avoid = true;
-        inclination = node = eccentricity = 0;
+        inclination = node = 0;
+        eccentricity = StationKeeping.DEFAULT_ECCENTRICITY;
         this.radius = radius;
         this.phase = phase;
         dirty();
@@ -198,20 +216,23 @@ public final class Satellite extends SavedData {
         if (!(container.getSubLevel(craft) instanceof ServerSubLevel body)) return;
         if (owner != null && online && (sampleTick < heartbeat || sampleTick - heartbeat > 5)) disarm();
         hardware = owner == null ? (int) FragmentPieces.mask(body, Celestial.SATELLITE) : 7;
+        var earth = onMission() ? system.find(container, Celestial.EARTH) : null;
+        if (earth != null) landing.update(this, body, earth, container.physicsSystem().getPipeline());
         var sun = system.sun(container);
         double flux = 0;
         int count = 0, lit = 0;
         double illumination = 0;
         if (sun != null) {
-            var star = Celestial.center(sun, sun.logicalPose(), Celestial.SUN.side);
-            var core = Celestial.center(body, body.logicalPose(), 1);
+            var star = Celestial.center(sun, sun.logicalPose());
+            var core = Celestial.center(body, body.logicalPose());
             flux = Celestial.AU * Celestial.AU / Math.max(1, star.distanceSquared(core));
             for (int i = 1; i <= 2; i++) {
                 if ((hardware & 1 << i) == 0) continue;
                 count++;
                 int x = i == 1 ? -1 : 1;
                 var rotation = body.logicalPose().orientation();
-                var wing = rotation.transform(scratch.set(x, SolarTracking.OFFSET, 0)).add(core);
+                var wing = rotation.transform(scratch.set(x, SolarTracking.OFFSET, 0));
+                wing.add(core);
                 if (!system.sight.clear(wing, star, sun.getUniqueId())) continue;
                 lit++;
                 if (owner == null) {
@@ -243,12 +264,12 @@ public final class Satellite extends SavedData {
                 if (!rock.id().equals(ignored)) proximity.check(rock.id(), rock.position(), rock.velocity(), rockRadius);
             }
         }
-        decide(system, container, self);
+        if (landing == null || !landing.steering()) decide(system, container, self);
         if (!recorder.isEmpty() && sampleTick < recorder.getLast().tick()) recorder.clear();
         if (recorder.isEmpty() || sampleTick - recorder.getLast().tick() >= 20) {
             if (recorder.size() == 120) recorder.removeFirst();
             recorder.addLast(new Sample(sampleTick, self.center(), self.velocity(), self.mass(), solarFlux,
-                    mission, jets, proximity.threat != null));
+                    mode(), jets, proximity.threat != null));
         }
     }
 
@@ -289,7 +310,10 @@ public final class Satellite extends SavedData {
                 error.identity().lookAlong(scratch, up).conjugate().mul(scratchRotation.set(pose).conjugate());
             } else {
                 pose.transform(up.set(0, 1, 0));
-                error.rotationTo(up.x, up.y, up.z, 0, 1, 0);
+                if (onMission() && landing.steering()) {
+                    var targetUp = landing.up(body);
+                    error.rotationTo(up, targetUp);
+                } else error.rotationTo(up.x, up.y, up.z, 0, 1, 0);
             }
             desired.set(error.x, error.y, error.z).mul(Math.copySign(4, error.w));
             if (desired.lengthSquared() > 1) desired.normalize();
@@ -311,10 +335,15 @@ public final class Satellite extends SavedData {
         stabilize(body, pipeline, dt);
         if (before != power.charge) dirty();
         position.set(center);
-        pipeline.getLinearVelocity(body, velocity);
+        OrbitalSpace.velocity(body, pipeline, velocity);
         gravity.set(impulse).div(mass * dt);
         acceleration.set(gravity);
         force.zero();
+        if (landing != null && landing.steering() && host != null) {
+            landing.steer(this, body, host, pipeline, position, velocity, gravity, force, mass);
+            burn(body, impulse, mass, dt);
+            return;
+        }
         switch (order.mode()) {
             case "orbit" -> orbit(host, type, sleeping, pipeline, mass, dt);
             case "burn", "localBurn" -> {
@@ -340,6 +369,10 @@ public final class Satellite extends SavedData {
             scratch.set(proximity.escape).mul(Math.min(mass * 16, StationKeeping.MAX_FORCE));
             force.lerp(scratch, order.steer());
         }
+        burn(body, impulse, mass, dt);
+    }
+
+    private void burn(ServerSubLevel body, Vector3d impulse, double mass, double dt) {
         if (!force.isFinite()) return;
         StationKeeping.limit(force, mass);
         force.mul(power.supply(PowerBus.JOULES_PER_IMPULSE * force.length() * dt));
@@ -365,8 +398,8 @@ public final class Satellite extends SavedData {
             if (host == null || host.isRemoved() || host.getMassTracker().isInvalid()) return;
             hostMass = host.getMassTracker().getMass();
             host.logicalPose().transformPosition(scratch.set(host.getMassTracker().getCenterOfMass()));
-            position.sub(scratch);
-            velocity.sub(pipeline.getLinearVelocity(host, scratch));
+            position.sub(OrbitalSpace.global(host, scratch));
+            velocity.sub(OrbitalSpace.velocity(host, pipeline, scratch));
         }
         if (!(hostMass > 0 && Double.isFinite(hostMass)) || !position.isFinite() || !velocity.isFinite()) return;
         double mean = StationKeeping.rate(type, hostMass, mass, radius);
@@ -376,9 +409,13 @@ public final class Satellite extends SavedData {
         position.rotateY(node).rotateX(inclination);
         velocity.rotateY(node).rotateX(inclination);
         gravity.rotateY(node).rotateX(inclination);
-        StationKeeping.thrust(position, velocity, gravity, mass, r, phase, rate, radial, force);
+        // At periapsis the reference radius accelerates outwards. Cancelling
+        // this term would make station keeping continuously circularize the orbit.
+        double radialAcceleration = r * rate * rate - mean * mean * radius * radius * radius / (r * r);
+        StationKeeping.thrust(position, velocity, gravity, mass, r, phase, rate, radial, radialAcceleration, force);
         force.rotateX(-inclination).rotateY(-node);
-        phase = (phase + rate * dt) % Math.TAU;
+        double midRadius = StationKeeping.orbitRadius(radius, eccentricity, phase + rate * dt * .5);
+        phase = (phase + StationKeeping.angularRate(mean, radius, eccentricity, midRadius) * dt) % Math.TAU;
         dirty();
     }
 

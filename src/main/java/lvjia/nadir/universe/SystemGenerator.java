@@ -4,35 +4,35 @@ import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import lvjia.nadir.Nadir;
+import lvjia.nadir.world.EarthTerrain;
+import lvjia.nadir.world.PlanetTerrain;
+import lvjia.nadir.world.PlanetaryWorld;
 import lvjia.nadir.satellite.StationKeeping;
 import lvjia.nadir.universe.OrbitMath.Elements;
 import lvjia.nadir.universe.OrbitMath.State;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Random;
 
 import static lvjia.nadir.universe.Celestial.*;
 
 /** One-shot generation. Runtime tracking and save restoration stay in SolarSystem. */
 final class SystemGenerator {
-    private static final double RING_TILT = Math.toRadians(27);
-    private static final int HEIGHT = 192;
     private final SolarSystem solar;
+    private List<EarthTerrain.Resident> residents = List.of();
 
     SystemGenerator(SolarSystem solar) {
         this.solar = solar;
     }
 
     private record Seed(ServerSubLevel body, Vector3d position, Vector3d velocity, Quaterniond rotation, Vector3d spin) {
-        Seed(ServerSubLevel body) {
-            this(body, new Vector3d(), new Vector3d(), new Quaterniond(), new Vector3d());
+        Seed(ServerSubLevel body, Celestial type) {
+            this(body, new Vector3d(), new Vector3d(), type.initialOrientation(), new Vector3d());
+            rotation.transform(spin.set(0, type.spinRate(), 0));
         }
 
         double mass() {
@@ -40,35 +40,39 @@ final class SystemGenerator {
         }
     }
 
-    private record Orbit(Celestial type, Elements elements) {}
-
     void generate(ServerSubLevelContainer container, BeltData belt) {
         List<Seed> system = new ArrayList<>();
-        system.add(create(container, SUN));
-        List<Orbit> orbits = new ArrayList<>();
+        Seed sun = create(container, SUN);
+        system.add(sun);
         for (Celestial type : Celestial.values()) {
-            if (type.primary == null && type.orbit != null) orbits.add(new Orbit(type, type.orbit));
-        }
-        Random random = new Random(container.getLevel().getSeed() ^ 0x5741544552L);
-        orbits.add(new Orbit(WATER, Elements.solar(random.nextDouble(40, 48), random.nextDouble(0.02, 0.08),
-                random.nextDouble(2, 9), random.nextDouble(360), random.nextDouble(360), random.nextDouble(360))));
-        orbits.sort(Comparator.comparingDouble(orbit -> orbit.elements.axis()));
-
-        // Start each outer family around the barycenter of the bodies interior to it.
-        double innerMass = system.getFirst().mass();
-        for (Orbit orbit : orbits) {
-            State state = addFamily(container, system, orbit, innerMass);
-            if (orbit.type == EARTH) {
+            if (type.primary != null || type.orbit == null) continue;
+            List<Seed> family = family(container, type);
+            double mass = recenter(family);
+            State state = type.orbit.around(sun.mass(), mass);
+            for (Seed seed : family) {
+                seed.position.add(state.position());
+                seed.velocity.add(state.velocity());
+            }
+            system.addAll(family);
+            if (type == EARTH) {
                 addTrojans(container, system, state, Lagrange.L4, -3, 3);
-            } else if (orbit.type == JUPITER) {
+            } else if (type == JUPITER) {
                 addTrojans(container, system, state, Lagrange.L4, -4, -0.8, 3);
                 addTrojans(container, system, state, Lagrange.L5, -3, 0.8, 4);
             }
-            innerMass = recenter(system);
         }
-        place(container, system);
+        // Horizons gives every family relative to the same Sun. Recenter the
+        // entire system once, preserving all heliocentric position/velocity pairs.
+        recenter(system);
+        for (Seed seed : system) {
+            seed.position.y += OrbitalSpace.PLANE;
+            place(container, seed);
+        }
+        if (PlanetaryWorld.isSurface(container.getLevel())) {
+            EarthRotation.sync(container.getLevel(), container, solar);
+            for (var resident : residents) resident.spawn(container.getLevel());
+        }
         launch(container);
-        Seed sun = system.getFirst();
         belt.generate(container.getLevel(), Nadir.center(sun.body), sun.velocity, sun.mass());
     }
 
@@ -76,41 +80,24 @@ final class SystemGenerator {
         ServerSubLevel earth = solar.find(container, EARTH);
         if (earth == null || earth.getMassTracker().isInvalid()) return;
         Seed craft = create(container, SATELLITE);
-        var flight = solar.flight;
-        flight.launch(craft.body.getUniqueId(), earth.getUniqueId());
-        double speed = flight.radius() * StationKeeping.rate(EARTH, earth.getMassTracker().getMass(),
-                craft.mass(), flight.radius());
-        craft.position.set(Nadir.center(earth)).add(flight.radius(), -HEIGHT, 0);
-        container.physicsSystem().getPipeline().getLinearVelocity(earth, craft.velocity);
-        craft.velocity.z += speed;
-        place(container, List.of(craft));
+        double axis = PlanetaryWorld.isSurface(container.getLevel()) ? 136 : StationKeeping.DEFAULT_AXIS;
+        solar.flight.launch(craft.body.getUniqueId(), earth.getUniqueId(), axis);
+        var orbit = new Elements(axis, StationKeeping.DEFAULT_ECCENTRICITY,
+                StationKeeping.DEFAULT_INCLINATION, 0, 0, 0);
+        var state = orbit.around(earth.getMassTracker().getMass(), craft.mass());
+        craft.position.set(Nadir.center(earth)).add(state.position());
+        OrbitalSpace.velocity(earth, container.physicsSystem().getPipeline(), craft.velocity).add(state.velocity());
+        craft.rotation.set(orbit.plane());
+        place(container, craft);
     }
 
-    private State addFamily(ServerSubLevelContainer container, List<Seed> system, Orbit orbit, double innerMass) {
-        List<Seed> family = family(container, orbit.type);
-        double mass = orbit.type.fragment() ? 0 : recenter(family);
-        double axis = orbit.elements.axis();
-        double speed = OrbitMath.circularRelativeSpeed(axis * axis, innerMass, mass, OrbitMath.PLANET_G);
-        State state = orbit.elements.initial(speed);
-        for (Seed seed : family) {
-            seed.position.add(state.position());
-            seed.velocity.add(state.velocity());
-        }
-        system.addAll(family);
-        return state;
-    }
-
-    private static void place(ServerSubLevelContainer container, List<Seed> system) {
-        var pipeline = container.physicsSystem().getPipeline();
-        for (Seed seed : system) {
-            ServerSubLevel body = seed.body;
-            Pose3d pose = body.logicalPose();
-            pose.position().set(seed.position).add(0, HEIGHT, 0);
-            pose.rotationPoint().set(body.getMassTracker().getCenterOfMass());
-            pose.orientation().set(seed.rotation);
-            pipeline.teleport(body, pose.position(), pose.orientation());
-            SolarSystem.initializeMotion(body, pipeline, seed.velocity, seed.spin);
-        }
+    private static void place(ServerSubLevelContainer container, Seed seed) {
+        ServerSubLevel body = seed.body;
+        Pose3d pose = body.logicalPose();
+        pose.position().set(seed.position);
+        pose.rotationPoint().set(body.getMassTracker().getCenterOfMass());
+        pose.orientation().set(seed.rotation);
+        SolarSystem.initializeMotion(body, container.physicsSystem().getPipeline(), seed.velocity, seed.spin);
     }
 
     private void addTrojans(ServerSubLevelContainer container, List<Seed> system, State orbit,
@@ -129,41 +116,35 @@ final class SystemGenerator {
         Seed planet = create(container, type);
         family.add(planet);
         if (type == SATURN) {
-            planet.rotation.rotateX(RING_TILT);
-            planet.spin.rotateX(RING_TILT);
-            addRing(container, family, 12, 24.5, 0);
-            addRing(container, family, 16, 32.5, 0.21);
+            // Samples of the Maxwell ringlet and F ring, NASA Saturnian Rings Fact Sheet.
+            addRing(container, family, 12, PlanetaryWorld.isSurface(container.getLevel()) ? 97_000 : 87_491, 0.00034);
+            addRing(container, family, 16, 139_826, 0.0026);
         }
         for (Celestial moon : Celestial.values()) {
             if (moon.primary != type) continue;
             Seed satellite = create(container, moon);
-            orbit(satellite, planet, moon.orbit, type);
+            var orbit = PlanetaryWorld.isSurface(container.getLevel()) ? moon.physicalOrbit() : moon.orbit;
+            State state = orbit.around(planet.mass(), satellite.mass());
+            satellite.position.set(state.position());
+            satellite.velocity.set(state.velocity());
             family.add(satellite);
         }
         return family;
     }
 
-    private void addRing(ServerSubLevelContainer container, List<Seed> family, int count, double radius, double start) {
+    private void addRing(ServerSubLevelContainer container, List<Seed> family, int count, double km, double e) {
+        var saturn = family.getFirst();
         for (int i = 0; i < count; i++) {
             Seed ice = create(container, ICE);
-            Elements orbit = new Elements(radius * OrbitMath.DISTANCE_SCALE, 0, RING_TILT,
-                    start + i * Math.TAU / count, 0, 0);
-            orbit(ice, family.getFirst(), orbit, SATURN);
+            double phase = i * Math.TAU / count;
+            var orbit = new Elements(km / OrbitMath.KM_PER_BLOCK, e, 0, 0, 0, phase);
+            State state = orbit.around(saturn.mass(), 0);
+            ice.rotation.set(saturn.rotation).rotateY(-phase);
+            saturn.rotation.transform(state.position(), ice.position);
+            saturn.rotation.transform(state.velocity(), ice.velocity);
+            ice.position.cross(ice.velocity, ice.spin).div(ice.position.lengthSquared());
             family.add(ice);
         }
-    }
-
-    private void orbit(Seed seed, Seed planet, Elements orbit, Celestial host) {
-        double radius = orbit.axis();
-        double gravity = OrbitMath.pairGravity(host, solar.typeOf(seed.body)) + host.localGravity(radius * radius);
-        double speed = OrbitMath.circularRelativeSpeed(radius * radius, planet.mass(),
-                solar.typeOf(seed.body).fragment() ? 0 : seed.mass(), gravity);
-        State state = orbit.initial(speed);
-        seed.position.set(state.position());
-        seed.velocity.set(state.velocity());
-        // JOML 1.10.5's rotationX writes the cosine into z. Compose from identity instead.
-        seed.rotation.rotateX(orbit.tilt()).rotateY(-orbit.longitude());
-        seed.spin.set(0, -speed / radius, 0).rotateX(orbit.tilt());
     }
 
     private double recenter(List<Seed> seeds) {
@@ -187,20 +168,23 @@ final class SystemGenerator {
 
     private Seed create(ServerSubLevelContainer container, Celestial type) {
         Pose3d pose = new Pose3d();
-        pose.position().set(0, HEIGHT, 0);
+        pose.position().set(0, OrbitalSpace.PLANE, 0);
         ServerSubLevel body = (ServerSubLevel) container.allocateNewSubLevel(pose);
         solar.register(container, body, type);
-        if (type == WATER) {
-            WaterPlanet.build(body);
-        } else if (type.side == 0) {
+        if (type.coreMass > 0 && PlanetaryWorld.isSurface(container.getLevel())) {
+            var generated = PlanetTerrain.build(body, type);
+            if (type == EARTH) residents = generated;
+        } else if (type.coreMass > 0) {
+            // The flight lab uses remote optical models.
+            var plot = body.getPlot();
+            plot.newEmptyChunk(plot.getCenterChunk());
+            body.getLevel().setBlock(plot.getCenterBlock(), Nadir.CORE.get().defaultBlockState(),
+                    Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        } else {
             var shape = Fragments.shape(type, body.getUniqueId());
             buildFragment(body, shape, Fragments.fullMask(shape.size()));
-        } else {
-            buildSurface(body, type);
         }
-        Seed seed = new Seed(body);
-        seed.spin.y = type.spinRate();
-        return seed;
+        return new Seed(body, type);
     }
 
     static void buildFragment(ServerSubLevel body, List<Fragments.Piece> shape, long pieces) {
@@ -211,30 +195,6 @@ final class SystemGenerator {
             var piece = shape.get(i);
             BlockPos at = plot.getCenterBlock().offset(piece.offset());
             body.getLevel().setBlock(at, piece.block().defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-        }
-    }
-
-    private static void buildSurface(ServerSubLevel body, Celestial type) {
-        var plot = body.getPlot();
-        int half = type.side / 2;
-        int span = type.side - 1;
-        BlockPos low = plot.getCenterBlock().offset(-half, -half, -half);
-        BlockPos high = low.offset(span, span, span);
-        ChunkPos.rangeClosed(new ChunkPos(low), new ChunkPos(high)).forEach(plot::newEmptyChunk);
-        Block block = switch (type) {
-            case SUN -> Nadir.STAR_SHELL.get();
-            case JUPITER, SATURN, URANUS, NEPTUNE -> Nadir.MANTLE.get();
-            case MOON, PHOBOS, DEIMOS, IO, EUROPA, GANYMEDE, CALLISTO, TITAN, ENCELADUS,
-                    TITANIA, OBERON, TRITON -> Nadir.DEBRIS.get();
-            default -> Nadir.CRUST.get();
-        };
-        // A sealed shell keeps all six faces solid without simulating the interior of a gas giant.
-        boolean shell = type.side >= 18;
-        for (BlockPos at : BlockPos.betweenClosed(low, high)) {
-            if (shell && at.getX() != low.getX() && at.getX() != high.getX()
-                    && at.getY() != low.getY() && at.getY() != high.getY()
-                    && at.getZ() != low.getZ() && at.getZ() != high.getZ()) continue;
-            body.getLevel().setBlock(at, block.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
         }
     }
 }

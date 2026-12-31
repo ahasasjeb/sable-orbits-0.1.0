@@ -1,7 +1,6 @@
 package lvjia.nadir.imaging.scene;
 
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
-import lvjia.nadir.Nadir;
 import lvjia.nadir.imaging.CameraFrame;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.QuartPos;
@@ -11,8 +10,9 @@ import org.joml.Vector3d;
 
 /** Frozen environment lighting. A dedicated server has biome colours, time and weather, not client shaders. */
 record SceneLighting(CameraFrame.Background background, Vector3d light) {
-    static SceneLighting capture(ServerLevel level, ServerSubLevelContainer container, Vector3d eye, Vector3d sun) {
-        if (Nadir.isSpace(level)) {
+    static SceneLighting capture(ServerLevel level, ServerSubLevelContainer container, Vector3d eye, Vector3d sun,
+                                 boolean orbital) {
+        if (orbital) {
             return new SceneLighting(CameraFrame.Background.SPACE, sun == null ? new Vector3d() : new Vector3d(sun));
         }
         var dim = level.dimensionType();

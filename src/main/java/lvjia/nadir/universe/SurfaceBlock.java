@@ -11,11 +11,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.PushReaction;
 
-/** The plot supplies collision and build coordinates. The client draws one mesh per body. */
+/** One mass carrier per body. Atmospheric entry and rendering use its physical diameter. */
 public final class SurfaceBlock extends Block {
-    public SurfaceBlock(int light) {
-        super(Properties.of().strength(-1, 3_600_000).requiresCorrectToolForDrops()
-                .pushReaction(PushReaction.BLOCK).noLootTable().lightLevel(state -> light));
+    public SurfaceBlock() {
+        super(Properties.of().strength(-1, 3_600_000).noCollission()
+                .pushReaction(PushReaction.BLOCK).noLootTable());
     }
 
     @Override

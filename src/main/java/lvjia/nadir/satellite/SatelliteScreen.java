@@ -98,7 +98,9 @@ public final class SatelliteScreen extends AbstractContainerScreen<SatelliteMenu
             if (type.fragment()) name.append(" #" + menu.number.get());
             g.drawCenteredString(font, name, 114, 42, 0xffffffff);
         }
-        g.drawCenteredString(font, Integer.toString(menu.distance.get()), 114, 82, 0xffffffff);
+        String axis = menu.fraction.get() == 0 ? Integer.toString(menu.distance.get()) :
+                String.format(Locale.ROOT, "%.3f", menu.distance.get() + menu.fraction.get() / 1000.0);
+        g.drawCenteredString(font, axis, 114, 82, 0xffffffff);
         g.drawCenteredString(font, menu.angle.get() + "°", 114, 122, 0xffffffff);
     }
 }

@@ -1,0 +1,7 @@
+{
+  "selector": "sable_orbits:planet_core",
+  "priority": 2000,
+  "properties": {
+    "sable:mass": 1
+  }
+}

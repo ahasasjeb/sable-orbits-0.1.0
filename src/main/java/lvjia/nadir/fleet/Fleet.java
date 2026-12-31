@@ -9,16 +9,16 @@ import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.universe.Celestial;
+import lvjia.nadir.universe.OrbitalSpace;
 import lvjia.nadir.universe.SolarSystem;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.registries.Registries;
+import lvjia.nadir.world.PlanetaryWorld;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 import org.joml.Vector3d;
@@ -30,7 +30,7 @@ import java.util.UUID;
 
 /** Discovery is deterministic. Once launched, Sable owns the entire ship and its contents. */
 public final class Fleet extends SavedData {
-    static final String NUMBER = "sable_orbits_flight";
+    public static final String NUMBER = "sable_orbits_flight";
     private static final double DISCOVERY_DISTANCE = 112;
     private static final int CADENCE = 20;
     private record Ship(UUID id, Vector3d lastPosition) {}
@@ -97,7 +97,7 @@ public final class Fleet extends SavedData {
         if (tick % CADENCE == 0) {
             for (var ship : fleet.launched.values()) {
                 if (!(container.getSubLevel(ship.id) instanceof ServerSubLevel body) || body.isRemoved()) continue;
-                var p = body.logicalPose().position();
+                var p = Nadir.center(body);
                 if (p.isFinite() && p.distanceSquared(ship.lastPosition) >= 1) {
                     ship.lastPosition.set(p);
                     fleet.setDirty();
@@ -120,7 +120,8 @@ public final class Fleet extends SavedData {
             var p = route.offset(tick).add(center);
             double reach = route.formation() == 0 ? DISCOVERY_DISTANCE : DISCOVERY_DISTANCE + 60;
             for (var player : level.players()) {
-                if (p.distanceSquared(player.getX(), player.getY(), player.getZ()) > reach * reach) continue;
+                if (!PlanetaryWorld.inOrbit(player) || p.distanceSquared(player.getX(),
+                        player.getY() + OrbitalSpace.offset(player), player.getZ()) > reach * reach) continue;
                 if (launch(level, container, solar, route.number()) != null) return;
                 break; // An occupied lane is blocked for every player this tick.
             }
@@ -139,19 +140,20 @@ public final class Fleet extends SavedData {
         if (host == null || host.getMassTracker().isInvalid()) return null;
         var start = route.offset(level.getGameTime()).add(Nadir.center(host));
         if (!start.isFinite()) return null;
+        var local = OrbitalSpace.local(level, start);
         // If the patrol point is occupied, delay launch rather than overlap an existing build.
         for (var player : level.players()) {
-            if (player.getBoundingBox().intersects(start.x - 12, start.y - 8, start.z - 12,
-                    start.x + 12, start.y + 8, start.z + 12)) return null;
+            if (player.getBoundingBox().intersects(local.x - 12, local.y - 8, local.z - 12,
+                    local.x + 12, local.y + 8, local.z + 12)) return null;
         }
         for (var other : container.getAllSubLevels()) {
             if (other.isRemoved()) continue;
             var box = other.boundingBox();
-            if (box.intersects(start.x - 12, start.y - 8, start.z - 12, start.x + 12, start.y + 8, start.z + 12))
+            if (box.intersects(local.x - 12, local.y - 8, local.z - 12, local.x + 12, local.y + 8, local.z + 12))
                 return null;
         }
         Pose3d pose = new Pose3d();
-        pose.position().set(start);
+        pose.position().set(local);
         var body = (ServerSubLevel) container.allocateNewSubLevel(pose);
         body.setName((route.formation() == 0 ? "Ship " : "Fleet ") + number);
         var data = new CompoundTag();
@@ -164,13 +166,9 @@ public final class Fleet extends SavedData {
         pose.rotationPoint().set(body.getMassTracker().getCenterOfMass());
         pose.position().set(start);
         var physics = container.physicsSystem().getPipeline();
-        physics.teleport(body, start, pose.orientation());
-        var velocity = physics.getLinearVelocity(host, new Vector3d());
+        var velocity = OrbitalSpace.velocity(host, physics, new Vector3d());
         if (route.formation() != 0) velocity.add(route.tangent(level.getGameTime()));
-        physics.addLinearAndAngularVelocity(body, velocity, new Vector3d());
-        body.updateLastPose();
-        body.updateBoundingBox();
-        body.forceUpdateGlobalBounds();
+        SolarSystem.initializeMotion(body, physics, velocity, new Vector3d());
         FleetHull.board(body, route);
         FleetComputer.boot(body, route);
         return body;
@@ -184,7 +182,7 @@ public final class Fleet extends SavedData {
     }
 
     public static int view(CommandSourceStack source, int number) throws CommandSyntaxException {
-        var level = source.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, Nadir.SPACE));
+        var level = PlanetaryWorld.orbit(source.getServer());
         if (level == null) return 0;
         Fleet fleet = get(level);
         if (number == 0 || number > fleet.routes.length) {
@@ -204,8 +202,8 @@ public final class Fleet extends SavedData {
             source.sendFailure(Component.translatable("fleet.blocked"));
             return 0;
         }
-        Vector3d p = body == null ? ship.lastPosition : body.logicalPose().position();
-        player.teleportTo(level, p.x + 14, p.y + 7, p.z + 14, 135, 15);
+        Vector3d p = body == null ? ship.lastPosition : Nadir.center(body);
+        OrbitalSpace.teleport(player, level, p.x + 14, p.y + 7, p.z + 14, 135, 15);
         var route = fleet.routes[number - 1];
         var mission = Component.translatable("fleet." + route.mission().name().toLowerCase(java.util.Locale.ROOT));
         source.sendSuccess(() -> Component.translatable("fleet.ship", number, route.size().name(), mission,

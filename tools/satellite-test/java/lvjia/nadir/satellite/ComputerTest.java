@@ -35,7 +35,7 @@ final class ComputerTest {
         return computer;
     }
 
-    static void run(GameTestHelper h, ServerLevel space, BlockPos anchor) {
+    static void run(GameTestHelper h, ServerLevel space, BlockPos anchor, Runnable complete) {
         var onboard = boot(space, anchor.south(), """
                 assert(orbit.isOnboard(), "onboard")
                 local ok, why = pcall(orbit.panel, "both", 90)
@@ -47,6 +47,9 @@ final class ComputerTest {
                 assert(orbit.telemetry().mass > 12, "mass")
                 local earth = orbit.inspect("earth")
                 assert(earth.distance > 0 and orbit.inspect(earth.id).type == "earth")
+                assert(earth.surface.width == 2048 and earth.surface.kmPerBlock > 6
+                    and earth.surface.altitudeKm > 0 and earth.surface.pressureBar >= 0, "planetary surface")
+                assert(earth.j2000.eccentricity > 0 and earth.j2000.axisKm > 1.49e8, "elliptic orbit")
                 assert(not pcall(orbit.inspect,"missing") and not pcall(satcom.open,-1), "invalid input")
                 satcom.open(50)
                 satcom.close(50)
@@ -117,7 +120,8 @@ final class ComputerTest {
         var modem = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("computercraft:wireless_modem_normal"));
         h.getLevel().setBlockAndUpdate(pos.above(), modem.defaultBlockState()
                 .setValue(net.minecraft.world.level.block.DirectionalBlock.FACING, net.minecraft.core.Direction.DOWN));
-        h.runAfterDelay(220, () -> {
+        h.startSequence().thenWaitUntil(() -> h.assertTrue(h.getTick() > 1500 ||
+                onboard.getLabel() != null && ground.getLabel() != null, "Waiting for CC")).thenExecute(() -> {
             System.out.println("SABLE_CC_TEST onboard=" + onboard.getLabel() + " ground=" + ground.getLabel());
             if (onboard.getLabel() == null || ground.getLabel() == null) {
                 for (var pc : new ServerComputer[]{onboard, ground}) {
@@ -129,6 +133,7 @@ final class ComputerTest {
                 }
             }
             h.assertTrue("pass".equals(onboard.getLabel()) && "pass".equals(ground.getLabel()), "CC integration");
+            complete.run();
         });
     }
 }

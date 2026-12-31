@@ -20,6 +20,6 @@ abstract class SpaceStructureMixin {
         // Client previews such as Ponder implement ServerLevelAccessor but throw on getLevel().
         if (!(level instanceof ServerLevel) && !(level instanceof WorldGenRegion)) return settings;
         if (settings.shouldFinalizeEntities()) return settings;
-        return Nadir.isSpace(level.getLevel()) ? settings.copy().setFinalizeEntities(true) : settings;
+        return level.getLevel().dimension().location().equals(Nadir.SPACE) ? settings.copy().setFinalizeEntities(true) : settings;
     }
 }

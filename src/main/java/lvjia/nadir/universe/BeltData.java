@@ -122,12 +122,12 @@ public final class BeltData extends SavedData {
                     random.nextDouble(1, 10), i * 137.50776405 % 360,
                     random.nextDouble(360), random.nextDouble(360));
             double speed = OrbitMath.circularRelativeSpeed(elements.axis() * elements.axis(),
-                    solarMass, 0, OrbitMath.PLANET_G);
+                    solarMass, 0, OrbitMath.SOLAR_G);
             var state = elements.initial(speed);
             UUID id = new UUID(random.nextLong(), random.nextLong());
             Quaterniond rotation = new Quaterniond().rotateXYZ(random.nextDouble(Math.TAU),
                     random.nextDouble(Math.TAU), random.nextDouble(Math.TAU));
-            Vector3d spin = rotation.transform(new Vector3d(0, Math.TAU / random.nextDouble(5, 36), 0));
+            Vector3d spin = rotation.transform(new Vector3d(0, Math.TAU / (50 * random.nextDouble(5, 36)), 0));
             long pieces = Fragments.fullMask(Fragments.shape(type, id).size());
             dormant.put(id, new Rock(id, type, state.position().add(center), state.velocity().add(velocity),
                     rotation, spin, new Vector3d(), pieces));
@@ -162,7 +162,7 @@ public final class BeltData extends SavedData {
         for (Rock rock : dormant.values()) {
             rock.position.fma(seconds * 0.5, rock.velocity);
             sun.sub(rock.position, delta);
-            double factor = OrbitMath.testParticleFactor(delta.lengthSquared(), mass, OrbitMath.PLANET_G);
+            double factor = OrbitMath.testParticleFactor(delta.lengthSquared(), mass, OrbitMath.SOLAR_G);
             rock.velocity.fma(seconds * factor, delta);
             rock.position.fma(seconds * 0.5, rock.velocity);
             rock.rotation.integrate(seconds, rock.spin.x, rock.spin.y, rock.spin.z).normalize();

@@ -3,12 +3,12 @@ package lvjia.nadir.satellite;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import lvjia.nadir.Nadir;
+import lvjia.nadir.world.PlanetaryWorld;
 import lvjia.nadir.universe.BeltData;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.FragmentPieces;
 import lvjia.nadir.universe.Fragments;
 import lvjia.nadir.universe.SolarSystem;
-import lvjia.nadir.universe.WaterPlanet;
 import org.joml.Intersectiond;
 import org.joml.Quaterniond;
 import org.joml.Vector2d;
@@ -32,7 +32,7 @@ public final class Sight {
     private long frame = Long.MIN_VALUE;
 
     public void sample(SolarSystem system, ServerSubLevelContainer container) {
-        long tick = container.getLevel().getGameTime() / 4;
+        long tick = container.getLevel().getGameTime();
         if (tick == frame) return;
         frame = tick;
         solids.clear();
@@ -48,10 +48,10 @@ public final class Sight {
         for (ServerSubLevel body : container.getAllSubLevels()) {
             Celestial type = system.typeOf(body);
             if (type == null || type == Celestial.SATELLITE || body.isRemoved()) continue;
-            int side = type == Celestial.WATER ? WaterPlanet.side(body) : type.side;
+            double side = PlanetaryWorld.isSurface(body.getLevel()) ? type.width() : type.side;
             var pose = body.logicalPose();
             var rotation = new Quaterniond(pose.orientation());
-            var center = Celestial.center(body, pose, Math.max(side, 1));
+            var center = Celestial.center(body, pose);
             if (side > 0) {
                 solids.add(new Body(body.getUniqueId(), center, rotation, side / 2.0, null, 0));
             } else {

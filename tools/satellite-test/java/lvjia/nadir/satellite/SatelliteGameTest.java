@@ -34,7 +34,7 @@ import static lvjia.nadir.satellite.SatelliteMenu.Action.*;
 @GameTestHolder("minecraft")
 @PrefixGameTestTemplate(false)
 public class SatelliteGameTest {
-    @GameTest(template = "end_city/base_floor", timeoutTicks = 600)
+    @GameTest(template = "end_city/base_floor", timeoutTicks = 1800)
     public static void satellite(GameTestHelper h) {
         var level = h.getLevel().getServer().getLevel(ResourceKey.create(Registries.DIMENSION, Nadir.SPACE));
         h.assertTrue(level != null, "Space dimension missing");
@@ -50,7 +50,7 @@ public class SatelliteGameTest {
         h.assertTrue(FragmentPieces.mask(craft, Celestial.SATELLITE) == 7, "Incorrect shape");
         h.assertTrue(solar.snapshot(container).entries().stream().filter(e -> e.type() == Celestial.SATELLITE).count() == 1, "Duplicate");
         h.assertTrue(solar.targets(container).size() > 2000, "Incomplete targets");
-        h.assertTrue(Math.abs(Nadir.center(craft).distance(Nadir.center(earth)) - 32) < 0.1, "Launch radius");
+        h.assertTrue(Math.abs(Nadir.center(craft).distance(Nadir.center(earth)) - StationKeeping.DEFAULT_AXIS * (1 - StationKeeping.DEFAULT_ECCENTRICITY)) < 0.1, "Launch radius");
         System.out.println("SATELLITE_LAUNCH_MASS " + mass);
         var player = FakePlayerFactory.getMinecraft(level);
         var center = Nadir.center(craft);
@@ -73,9 +73,9 @@ public class SatelliteGameTest {
             h.assertTrue(menu.clickMenuButton(player, PLUS_ONE.ordinal()), "Radius edit failed");
         }
         h.assertTrue(menu.clickMenuButton(player, FORWARD_30.ordinal()), "Phase edit failed");
-        h.assertTrue(solar.flight.radius == 32, "Committed before apply");
+        h.assertTrue(solar.flight.radius == StationKeeping.DEFAULT_AXIS, "Committed before apply");
         h.assertTrue(menu.clickMenuButton(player, APPLY.ordinal()), "Apply failed");
-        h.assertTrue(solar.flight.radius == 36, "Incorrect radius");
+        h.assertTrue(solar.flight.radius == StationKeeping.DEFAULT_AXIS + 4, "Incorrect radius");
         var frame = solar.snapshot(container);
         var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
         try {
@@ -87,17 +87,21 @@ public class SatelliteGameTest {
         GravityFieldTest.run(h);
         PhotoPrintTest.run(h);
         h.runAfterDelay(20, () -> OrbitStorageTest.run(h, solar, container));
+        // GameTest ticks can run much faster than wall time. The 6K render and
+        // the computer handshake share the asynchronous FIFO camera worker.
+        boolean[] complete = {true, true};
         if (net.neoforged.fml.ModList.get().isLoaded("computercraft")) {
-            ComputerTest.run(h, level, at);
+            complete[0] = complete[1] = false;
+            ComputerTest.run(h, level, at, () -> complete[0] = true);
             ShowcaseTest.run(h, level, at);
             FleetTest.run(h, level, container, solar);
-            WorkshopTest.run(h, level, container, solar);
+            WorkshopTest.run(h, level, container, solar, () -> complete[1] = true);
         }
         h.runAfterDelay(320, () -> {
             var radius = Nadir.center(craft).distance(Nadir.center(earth));
             System.out.println("SATELLITE_BUILT_MASS " + craft.getMassTracker().getMass() + " RADIUS " + radius);
             h.assertTrue(craft.getMassTracker().getMass() > mass, "Payload has no mass");
-            h.assertTrue(Math.abs(radius - 36) < 0.2, "Orbit not restored");
+            h.assertTrue(Math.abs(radius - StationKeeping.orbitRadius(solar.flight.radius, solar.flight.eccentricity, solar.flight.phase)) < 0.2, "Orbit not restored");
             player.gameMode.destroyBlock(at.above());
             h.assertTrue(level.isEmptyBlock(at.above()), "Satellite protection covered player build");
             // Keep this temporary plot out of the shared simulation until all other assertions finish.
@@ -121,7 +125,8 @@ public class SatelliteGameTest {
             level.removeBlock(at.above(), false);
             System.out.println("SATELLITE_IDLE_MACHINERY_OK");
             VacuumFlightTest.onSatellite(h, level, craft);
-            CameraDeviceTest.run(h);
+            h.startSequence().thenWaitUntil(() -> h.assertTrue(complete[0] && complete[1],
+                    "Waiting for the modem handshake and 6K camera")).thenExecute(() -> CameraDeviceTest.run(h));
         });
     }
 }

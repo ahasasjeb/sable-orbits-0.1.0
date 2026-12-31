@@ -6,10 +6,9 @@ import lvjia.nadir.Nadir;
 import lvjia.nadir.satellite.Satellite;
 import lvjia.nadir.satellite.UserSatellites;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.Registries;
+import lvjia.nadir.world.PlanetaryWorld;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -58,7 +57,7 @@ public final class PhotoPrinter extends Block {
     }
 
     private static CompoundTag latest(ServerLevel level, BlockPos pos) {
-        var space = level.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, Nadir.SPACE));
+        var space = PlanetaryWorld.orbit(level.getServer());
         if (space == null) return null;
         var natural = Satellite.get(space);
         var users = UserSatellites.get(space);

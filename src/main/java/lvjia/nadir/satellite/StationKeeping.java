@@ -4,26 +4,28 @@ import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.OrbitMath;
 import org.joml.Vector3d;
 
-/** Horizontal circular reference in the moving primary's frame. All rates are per second. */
+/** Elliptic reference in the moving primary's orbital plane. Rates are per game second. */
 public final class StationKeeping {
-    public static final int DEFAULT_RADIUS = 32;
-    static final int MAX_RADIUS = 512;
+    public static final double DEFAULT_AXIS = 42.164;
+    public static final double DEFAULT_ECCENTRICITY = 0.012;
+    public static final double DEFAULT_INCLINATION = Math.toRadians(9.2);
+    static final int MAX_RADIUS = 8192;
     static final double MAX_FORCE = 512;
 
     private StationKeeping() {}
 
     public static double rate(Celestial type, double hostMass, double mass, double radius) {
         double r2 = radius * radius;
-        double gravity = OrbitMath.pairGravity(type, null) + type.localGravity(r2);
         // Ice, Trojans and sleeping rocks don't attract the craft in the gravity solver.
         double pairMass = type.fragment() ? hostMass : hostMass + mass;
-        return OrbitMath.circularRelativeSpeed(r2, pairMass, 0, gravity) / radius;
+        return OrbitMath.circularRelativeSpeed(r2, pairMass, 0, OrbitMath.SOLAR_G) / radius;
     }
 
     // Approach the requested angle along the arc, even for a 180 degree change.
     // A straight chord to the new position could take the craft through the planet.
     static Vector3d thrust(Vector3d position, Vector3d velocity, Vector3d gravity, double mass,
-                           double radius, double phase, double rate, double radialSpeed, Vector3d result) {
+                           double radius, double phase, double rate, double radialSpeed, double radialAcceleration,
+                           Vector3d result) {
         double r = Math.hypot(position.x, position.z);
         double angle = r > 1e-6 ? Math.atan2(position.z, position.x) : phase;
         double cos = Math.cos(angle), sin = Math.sin(angle);
@@ -37,8 +39,8 @@ public final class StationKeeping {
 
         // Polar acceleration includes the centripetal term and the change of basis.
         double inward = tangent * tangent / Math.max(1, r);
-        double a = 2 * (approach - radial) - inward;
-        double b = 2 * (orbit - tangent) + radial * tangent / Math.max(1, r);
+        double a = 2 * (approach - radial) - inward + radialAcceleration;
+        double b = 2 * (orbit - tangent) + (radial - radialSpeed) * tangent / Math.max(1, r);
         result.set(a * cos - b * sin, 2 * (up - velocity.y), a * sin + b * cos);
         result.sub(gravity).mul(mass);
         return limit(result, mass);

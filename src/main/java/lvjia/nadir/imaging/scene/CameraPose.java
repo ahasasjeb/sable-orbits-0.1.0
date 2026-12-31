@@ -2,6 +2,8 @@ package lvjia.nadir.imaging.scene;
 
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
+import lvjia.nadir.universe.OrbitalSpace;
+import lvjia.nadir.world.PlanetaryWorld;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -10,7 +12,7 @@ import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 /** A local camera lens on a real block face, resolved to parent space at the shutter. */
-public record CameraPose(Vector3d eye, Quaterniond rotation) {
+public record CameraPose(Vector3d eye, Quaterniond rotation, boolean orbital) {
     public static CameraPose of(ServerLevel level, BlockPos pos, Direction facing,
                                 double yaw, double pitch, double roll) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("Shutter must run on server thread");
@@ -22,8 +24,14 @@ public record CameraPose(Vector3d eye, Quaterniond rotation) {
             if (plot == null || plot.getSubLevel().isRemoved())
                 throw new IllegalArgumentException("Camera storage plot is not loaded");
             pose = plot.getSubLevel().logicalPose();
+            var resolved = local(pos, facing, yaw, pitch, roll, pose);
+            boolean orbital = PlanetaryWorld.inOrbit(level, resolved.eye.x, resolved.eye.z);
+            OrbitalSpace.global(plot.getSubLevel(), resolved.eye);
+            return new CameraPose(resolved.eye, resolved.rotation, orbital);
         }
-        return local(pos, facing, yaw, pitch, roll, pose);
+        var resolved = local(pos, facing, yaw, pitch, roll, null);
+        if (!PlanetaryWorld.inOrbit(level, pos.getX(), pos.getZ())) return resolved;
+        return new CameraPose(resolved.eye, resolved.rotation, true);
     }
 
     static CameraPose local(BlockPos pos, Direction facing, double yaw, double pitch, double roll, Pose3dc pose) {
@@ -47,7 +55,7 @@ public record CameraPose(Vector3d eye, Quaterniond rotation) {
             pose.transformPosition(eye);
             rotation.premul(pose.orientation()).normalize();
         }
-        return new CameraPose(eye, rotation);
+        return new CameraPose(eye, rotation, false);
     }
 
     private static double radians(double degrees) {

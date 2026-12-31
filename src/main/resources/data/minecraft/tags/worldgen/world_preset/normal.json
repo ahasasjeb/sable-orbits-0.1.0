@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
+    "sable_orbits:planetary",
     "sable_orbits:flight_lab"
   ]
 }

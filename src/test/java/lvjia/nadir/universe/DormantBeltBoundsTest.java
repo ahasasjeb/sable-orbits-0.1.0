@@ -12,7 +12,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DormantBeltBoundsTest {
-    private static final double SOLAR_MASS = 2_093_744_128;
+    private static final double SOLAR_MASS = Celestial.SUN.coreMass;
     private static final double ROCK_RADIUS = 2.5;
     private static final double HORIZON = 4;
     private static final double MARGIN = 0.75;
@@ -111,7 +111,7 @@ class DormantBeltBoundsTest {
                     random.nextDouble(1, 10), i * 137.50776405 % 360,
                     random.nextDouble(360), random.nextDouble(360));
             var state = elements.initial(OrbitMath.circularRelativeSpeed(elements.axis() * elements.axis(),
-                    SOLAR_MASS, 0, OrbitMath.PLANET_G));
+                    SOLAR_MASS, 0, OrbitMath.SOLAR_G));
             UUID id = new UUID(random.nextLong(), random.nextLong());
             Quaterniond rotation = new Quaterniond().rotateXYZ(random.nextDouble(Math.TAU),
                     random.nextDouble(Math.TAU), random.nextDouble(Math.TAU));

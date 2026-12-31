@@ -4,6 +4,7 @@ import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.imaging.scene.SceneCapture;
+import lvjia.nadir.imaging.scene.CameraPose;
 import lvjia.nadir.universe.SolarSystem;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -100,12 +101,12 @@ public class Camera {
     }
 
     /** Expose from a physical lens anywhere in a loaded server dimension. */
-    public final int capture(ServerLevel level, Vector3d eye, Quaterniond rotation,
+    public final int capture(ServerLevel level, CameraPose pose,
                              CameraFrame.Band band, int w, int h, double fov) {
         requireServerThread(level);
         var container = SubLevelContainer.getContainer(level);
-        var solar = container != null && Nadir.isSpace(level) ? Nadir.system(level, container) : null;
-        return expose(level, solar, container, eye, rotation, band, w, h, fov, null);
+        var solar = container != null && pose.orbital() ? Nadir.system(level, container) : null;
+        return expose(level, solar, container, pose.eye(), pose.rotation(), band, w, h, fov, null);
     }
 
     private static void requireServerThread(ServerLevel level) {

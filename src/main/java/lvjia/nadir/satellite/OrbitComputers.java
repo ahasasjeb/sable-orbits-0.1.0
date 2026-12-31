@@ -15,6 +15,11 @@ import lvjia.nadir.compat.cc.LuaText;
 import lvjia.nadir.imaging.CameraFrame;
 import lvjia.nadir.imaging.SatelliteCamera;
 import lvjia.nadir.universe.Celestial;
+import lvjia.nadir.universe.OrbitMath;
+import lvjia.nadir.universe.OrbitalSpace;
+import lvjia.nadir.world.Atmosphere;
+import lvjia.nadir.world.PlanetAtlas;
+import lvjia.nadir.world.PlanetaryWorld;
 import lvjia.nadir.universe.SolarSystem;
 import org.joml.Vector3d;
 
@@ -55,6 +60,12 @@ public final class OrbitComputers implements ILuaAPI {
     }
 
     private record Access(ServerSubLevel body, ServerSubLevelContainer container, SolarSystem solar, Satellite flight) {
+        SolarSystem.Contact self() throws LuaException {
+            var self = solar.contact(container, flight.id());
+            if (self == null) throw new LuaException("Satellite position unavailable");
+            return self;
+        }
+
         SolarSystem.Contact resolve(String name) throws LuaException {
             UUID id = null;
             try {
@@ -92,6 +103,12 @@ public final class OrbitComputers implements ILuaAPI {
         if (access == null) throw new LuaException("Install this computer on a satellite");
         access.flight.connected(computer.getLevel().getGameTime());
         return access;
+    }
+
+    private Access manualControl() throws LuaException {
+        var ship = access();
+        if (ship.flight.onMission()) throw new LuaException("Landing mission in progress");
+        return ship;
     }
 
     @LuaFunction(mainThread = true)
@@ -137,7 +154,7 @@ public final class OrbitComputers implements ILuaAPI {
             var sun = a.solar.sun(a.container);
             if (sun == null) throw new LuaException(LuaText.encode("无法定位太阳"));
             var pose = a.body.logicalPose();
-            var direction = Nadir.center(sun).sub(Celestial.center(a.body, pose, 1));
+            var direction = Nadir.center(sun).sub(Celestial.center(a.body, pose));
             pose.orientation().transformInverse(direction);
             left = SolarTracking.aim(direction.add(1, -SolarTracking.OFFSET, 0, new Vector3d()));
             right = SolarTracking.aim(direction.add(-1, -SolarTracking.OFFSET, 0, new Vector3d()));
@@ -174,7 +191,7 @@ public final class OrbitComputers implements ILuaAPI {
         plan.put("periapsis", flight.radius * (1 - flight.eccentricity));
         plan.put("apoapsis", flight.radius * (1 + flight.eccentricity));
         plan.put("referenceRadius", radius);
-        plan.put("radialError", Nadir.center(a.body).distance(host.center()) - radius);
+        plan.put("radialError", a.self().center().distance(host.center()) - radius);
         if (rate > 0) plan.put("period", Math.TAU / rate);
         return plan;
     }
@@ -183,10 +200,10 @@ public final class OrbitComputers implements ILuaAPI {
     public final Map<String, Object> relative(String name) throws LuaException {
         var a = access();
         var contact = a.other(name);
-        var center = Nadir.center(a.body);
+        var self = a.self();
+        var center = self.center();
         var delta = contact.center().sub(center, new Vector3d());
-        var velocity = contact.velocity().sub(a.container.physicsSystem().getPipeline()
-                .getLinearVelocity(a.body, new Vector3d()), new Vector3d());
+        var velocity = contact.velocity().sub(self.velocity(), new Vector3d());
         double distance = delta.length();
         double projection = -delta.dot(velocity);
         double approach = projection / Math.max(1e-9, distance);
@@ -215,20 +232,21 @@ public final class OrbitComputers implements ILuaAPI {
         var body = a.body;
         var pose = body.logicalPose().orientation();
         var pipeline = a.container.physicsSystem().getPipeline();
-        var center = Nadir.center(body);
+        var self = a.self();
+        var center = self.center();
         var host = a.solar.contact(a.container, f.target);
         var sun = a.solar.sun(a.container);
         var p = f.proximity;
         return Map.ofEntries(Map.entry("tick", computer.getLevel().getGameTime()), Map.entry("sampleTick", f.sampleTick),
                 Map.entry("id", f.craft.toString()), Map.entry("position", vector(center)),
                 Map.entry("eye", vector(SatelliteCamera.eye(body))),
-                Map.entry("velocity", vector(pipeline.getLinearVelocity(body, new Vector3d()))),
+                Map.entry("velocity", vector(self.velocity())), Map.entry("orbital", OrbitalSpace.active(body)),
                 Map.entry("spin", vector(pipeline.getAngularVelocity(body, new Vector3d()))),
                 Map.entry("forward", vector(pose.transform(new Vector3d(0, 0, -1)))),
                 Map.entry("up", vector(pose.transform(new Vector3d(0, 1, 0)))),
                 Map.entry("mass", body.getMassTracker().getMass()), Map.entry("gravity", vector(f.acceleration)),
                 Map.entry("force", vector(f.lastForce)), Map.entry("jets", f.jets()),
-                Map.entry("maxForce", StationKeeping.MAX_FORCE), Map.entry("mode", f.mission),
+                Map.entry("maxForce", StationKeeping.MAX_FORCE), Map.entry("mode", f.mode()),
                 Map.entry("attitude", f.attitude), Map.entry("avoidance", f.avoid),
                 Map.entry("destination", f.destination == null ? "" : f.destination.toString()),
                 Map.entry("target", host == null ? "" : host.id().toString()),
@@ -256,7 +274,38 @@ public final class OrbitComputers implements ILuaAPI {
     public final Map<String, Object> inspect(String name) throws LuaException {
         var a = access();
         var contact = a.resolve(name);
-        var info = new java.util.LinkedHashMap<>(describe(contact, Nadir.center(a.body)));
+        var center = a.self().center();
+        var info = new java.util.LinkedHashMap<>(describe(contact, center));
+        if (!contact.type().equals("ship")) {
+            var type = Celestial.byId(contact.type());
+            if (type.diameter() > 0) {
+                info.put("diameterKm", type.diameter() * OrbitMath.KM_PER_BLOCK);
+                info.put("rotationDays", type.rotationDays());
+                info.put("obliquityDegrees", type.obliquityDegrees());
+                if (type != Celestial.SUN) {
+                    info.put("j2000", Map.of("axisKm", type.semiMajorAxisKm(), "eccentricity", type.eccentricity(),
+                            "inclinationDegrees", type.inclinationDegrees(), "periodDays", type.orbitalPeriodDays()));
+                }
+                info.put("surfaceGravity", type.surfaceGravityRatio());
+                if (type.side > 0) {
+                    var planet = a.solar.find(a.container, type);
+                    var position = center.sub(contact.center(), new Vector3d());
+                    planet.logicalPose().orientation().transformInverse(position);
+                    var face = PlanetAtlas.normal(position);
+                    boolean planetary = PlanetaryWorld.isSurface(planet.getLevel());
+                    double kmPerBlock = planetary ? Celestial.TERRAIN_KM : OrbitMath.KM_PER_BLOCK;
+                    double width = planetary ? type.width() : type.side;
+                    double altitude = (Math.abs(position.get(position.maxComponent())) - width * .5) * kmPerBlock;
+                    var air = Atmosphere.atAltitude(type, altitude);
+                    info.put("surface", Map.of("face", face.getName(), "width", width,
+                            "kmPerBlock", kmPerBlock, "altitudeKm", altitude,
+                            "layer", air.layer().name().toLowerCase(java.util.Locale.ROOT),
+                            "pressureBar", air.pressureBar(), "relativeDensity", air.density()));
+                }
+                info.put("gravityRange", type.gravityRange());
+                info.put("escapeSpeed", type.escapeSpeed(contact.mass(), (double) info.get("distance")));
+            }
+        }
         var orientation = a.body.logicalPose().orientation();
         info.put("opticalCenter", vector(a.solar.opticalCenter(a.container, contact)));
         info.put("camera", Map.of("tick", a.container.getLevel().getGameTime(),
@@ -272,7 +321,7 @@ public final class OrbitComputers implements ILuaAPI {
         double range = args.optFiniteDouble(0, 512);
         int offset = args.optInt(1, 0);
         if (range <= 0 || offset < 0) throw new LuaException("Expected positive range and non-negative offset");
-        var center = Nadir.center(a.body);
+        var center = a.self().center();
         double rangeSquared = range * range;
         List<Map<String, Object>> results = new ArrayList<>();
         for (var c : a.solar.readings().values()) {
@@ -291,17 +340,15 @@ public final class OrbitComputers implements ILuaAPI {
 
     @LuaFunction(mainThread = true)
     public final void setOrbit(IArguments args) throws LuaException {
-        var a = access();
+        var a = manualControl();
         var target = a.other(args.getString(0));
-        double requested = args.getFiniteDouble(1);
-        int axis = (int) requested;
-        if (axis != requested) throw new LuaException("Expected integer axis");
+        double axis = args.getFiniteDouble(1);
         double phase = angle(args, 2), inclination = angle(args, 3), node = angle(args, 4);
-        double e = args.optFiniteDouble(5, 0);
+        double e = args.optFiniteDouble(5, StationKeeping.DEFAULT_ECCENTRICITY);
         if (target.type().equals("ship") || target.type().equals("satellite")) throw new LuaException("Expected a natural orbit target");
         int minimum = Math.max(6, (int) Math.ceil(target.radius()) + 3);
-        if (axis > StationKeeping.MAX_RADIUS || e < 0 || e > 0.85 || axis * (1 - e) < minimum)
-            throw new LuaException("Expected periapsis >= " + minimum + ", axis <= 512 and 0 <= e <= 0.85");
+        if (axis > StationKeeping.MAX_RADIUS || e <= 0 || e > 0.85 || axis * (1 - e) < minimum)
+            throw new LuaException("Expected periapsis >= " + minimum + ", axis <= " + StationKeeping.MAX_RADIUS + " and 0 < e <= 0.85");
         charge(a.flight, 12);
         a.flight.configure(target.id(), axis, phase);
         a.flight.inclination = inclination;
@@ -321,7 +368,7 @@ public final class OrbitComputers implements ILuaAPI {
 
     @LuaFunction(mainThread = true)
     public final void fly(IArguments args) throws LuaException {
-        var a = access();
+        var a = manualControl();
         var f = a.flight;
         String mode = args.getString(0);
         if (mode.equals("orbit") && f.target == null) throw new LuaException("Call setOrbit first");
@@ -366,7 +413,7 @@ public final class OrbitComputers implements ILuaAPI {
 
     @LuaFunction(mainThread = true)
     public final void attitude(IArguments args) throws LuaException {
-        var a = access();
+        var a = manualControl();
         String mode = args.getString(0);
         Vector3d pointing = null;
         UUID tracking = null;
@@ -389,7 +436,7 @@ public final class OrbitComputers implements ILuaAPI {
 
     @LuaFunction(mainThread = true)
     public final void setAvoidance(boolean enabled) throws LuaException {
-        var f = access().flight;
+        var f = manualControl().flight;
         charge(f, 1);
         f.avoid = enabled;
     }
