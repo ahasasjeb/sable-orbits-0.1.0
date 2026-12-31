@@ -58,14 +58,30 @@ public record PlanetAtlas(SubLevel body, SystemSnapshot.Entry planet, Vector3d l
         };
     }
 
-    /** Vanilla falling blocks and fluids assume plot -Y. That is only the
-     * correct direction on the upper face of Earth's moving terrain. */
+    /** Plot coordinates are stable while the planet moves and spins. */
+    static BlockPos planetCenter(Level level, BlockPos pos) {
+        if (!PlanetaryWorld.isSurface(level)) return null;
+        var body = Sable.HELPER.getContaining(level, pos);
+        if (body == null) return null;
+        if (body.getPlot() instanceof PlanetTerrain.Mass plot && plot.sableOrbits$earth()) {
+            return body.getPlot().getCenterBlock();
+        }
+        for (var planet : GravityFields.planets(level)) {
+            if (planet.side() > 0 && planet.id().equals(body.getUniqueId())) return body.getPlot().getCenterBlock();
+        }
+        return null;
+    }
+
+    public static SurfaceFrame frame(Level level, BlockPos pos) {
+        var center = planetCenter(level, pos);
+        return center == null ? null : SurfaceFrame.at(center, pos);
+    }
+
     public static Direction earthFace(Level level, BlockPos pos) {
         if (!(level instanceof ServerLevel) || !PlanetaryWorld.isSurface(level)) return null;
         var body = Sable.HELPER.getContaining(level, pos);
         if (body == null || !(body.getPlot() instanceof PlanetTerrain.Mass plot) || !plot.sableOrbits$earth()) return null;
-        var center = body.getPlot().getCenterBlock();
-        return normal(new Vector3d(pos.getX() - center.getX(), pos.getY() - center.getY(), pos.getZ() - center.getZ()));
+        return SurfaceFrame.at(body.getPlot().getCenterBlock(), pos).up;
     }
 
     /** Smooth maximum of the three signed face distances. At a corner all

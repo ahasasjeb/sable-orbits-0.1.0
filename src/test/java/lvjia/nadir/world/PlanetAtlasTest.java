@@ -8,6 +8,30 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PlanetAtlasTest {
     @Test
+    void firstPersonYawStaysOnTheSameTurnAsHandSway() {
+        for (int turn = -3; turn <= 3; turn++) {
+            float reference = 360 * turn + 181;
+            for (float delta : new float[]{-2, -1, 0, 1}) {
+                var look = new Vector3d(0, 0, 1).rotateY(Math.toRadians(-reference - delta));
+                assertEquals(delta, SurfaceWalker.continuousYaw(look, reference) - reference, .001);
+            }
+        }
+    }
+
+    @Test
+    void terrainAndFluidsUseTheSameFrameEvenOnTies() {
+        for (var face : SurfaceFrame.values()) {
+            assertEquals(Direction.UP, face.toLocal(face.up));
+            assertEquals(Direction.DOWN, face.toLocal(face.down));
+            assertEquals(Direction.EAST, face.toLocal(face.east));
+            assertEquals(Direction.SOUTH, face.toLocal(face.south));
+            assertEquals(face, SurfaceFrame.at(face.up.getStepX(), face.up.getStepY(), face.up.getStepZ()));
+        }
+        assertEquals(SurfaceFrame.BOTTOM, SurfaceFrame.at(63, -63, 63));
+        assertEquals(SurfaceFrame.RIGHT, SurfaceFrame.at(63, 62, -63));
+    }
+
+    @Test
     void everyEdgeTurnsContinuouslyAndSymmetricallyInOneSpace() {
         for (var a : Direction.values()) for (var b : Direction.values()) {
             if (a.getAxis() == b.getAxis()) continue;

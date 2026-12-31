@@ -25,6 +25,9 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -79,10 +82,14 @@ public final class EarthTerrain {
                     var cache = source.getChunkSource();
                     // Request FEATURES for the one-chunk apron too. Trees, lakes
                     // and structures can write into neighbouring chunks.
+                    int total = (chunks.length + 2) * (chunks[0].length + 2);
+                    int completed = 0;
+                    GenerationProgress.step("earth", 0, total);
                     for (int x = -1; x <= chunks.length; x++) {
                         for (int z = -1; z <= chunks[0].length; z++) {
                             var chunk = cache.getChunk(x - HALF_CHUNKS, z - HALF_CHUNKS, ChunkStatus.FEATURES, true);
                             if (x >= 0 && z >= 0 && x < chunks.length && z < chunks[0].length) chunks[x][z] = chunk;
+                            GenerationProgress.step("earth", ++completed, total);
                         }
                     }
                     // Structure generation queues POI writes on the main server.
@@ -124,24 +131,11 @@ public final class EarthTerrain {
     }
 
     private ChunkAccess source(int x, int y, int z) {
-        int a = Math.abs(x), b = Math.abs(y), c = Math.abs(z);
-        int slot, u, v, height;
-        if (b >= a && b >= c) {
-            slot = y > 0 ? 0 : 1;
-            u = x;
-            v = y > 0 ? z : -z;
-            height = b;
-        } else if (a >= c) {
-            slot = x > 0 ? 2 : 3;
-            u = x > 0 ? z : -z;
-            v = y;
-            height = a;
-        } else {
-            slot = z > 0 ? 4 : 5;
-            u = z > 0 ? -x : x;
-            v = y;
-            height = c;
-        }
+        var frame = SurfaceFrame.at(x, y, z);
+        int slot = frame.ordinal();
+        int u = SurfaceFrame.component(frame.east, x, y, z);
+        int v = SurfaceFrame.component(frame.south, x, y, z);
+        int height = SurfaceFrame.component(frame.up, x, y, z);
         int sx = Math.clamp(u, -RADIUS, RADIUS) + (slot % 3) * TILE;
         int sz = Math.clamp(v, -RADIUS, RADIUS) + (slot / 3) * TILE;
         sample.set(sx, height + bottom[slot], sz);
@@ -191,6 +185,7 @@ public final class EarthTerrain {
     BlockState block(int x, int y, int z, ListTag entities) {
         var chunk = source(x, y, z);
         var state = chunk.getBlockState(sample);
+        if (SurfaceFrame.aquaticPlant(state) && !rooted(chunk, state, x, y, z)) return state.getFluidState().createLegacyBlock();
         if (state.hasBlockEntity()) {
             var data = chunk.getBlockEntityNbtForSaving(sample, level.registryAccess());
             if (data != null) {
@@ -205,12 +200,35 @@ public final class EarthTerrain {
         // Rotate log and pillar axes while retaining the generated state.
         if (state.hasProperty(BlockStateProperties.AXIS)) {
             int axis = state.getValue(BlockStateProperties.AXIS).ordinal();
-            var face = PlanetAtlas.normal(new org.joml.Vector3d(x, y, z));
+            var face = SurfaceFrame.at(x, y, z).up;
             if (face.getAxis() == Direction.Axis.X) axis = (axis + 2) % 3;
             else if (face.getAxis() == Direction.Axis.Z && axis != 0) axis = 3 - axis;
             state = state.setValue(BlockStateProperties.AXIS, Direction.Axis.values()[axis]);
         }
         return state;
+    }
+
+    // FEATURES chunks have not run neighbour updates. Later features can
+    // replace a seabed, and a diagonal cut can leave just the top of a plant.
+    private boolean rooted(ChunkAccess chunk, BlockState state, int x, int y, int z) {
+        int depth = 1;
+        if (state.is(Blocks.TALL_SEAGRASS)) {
+            boolean upper = state.getValue(DoublePlantBlock.HALF) == DoubleBlockHalf.UPPER;
+            var other = chunk.getBlockState(upper ? sample.below() : sample.above());
+            if (!other.is(Blocks.TALL_SEAGRASS) || other.getValue(DoublePlantBlock.HALF) == state.getValue(DoublePlantBlock.HALF)) return false;
+            if (upper) depth++;
+        } else if (state.is(Blocks.KELP) || state.is(Blocks.KELP_PLANT)) {
+            while (chunk.getBlockState(sample.below(depth)).is(Blocks.KELP_PLANT)) depth++;
+        }
+        var frame = SurfaceFrame.at(x, y, z);
+        var down = frame.down;
+        if (SurfaceFrame.at(x + depth * down.getStepX(), y + depth * down.getStepY(),
+                z + depth * down.getStepZ()) != frame) return false;
+        var root = sample.below(depth);
+        var bed = chunk.getBlockState(root);
+        // A half slab or stair may support a plant in the source chunk but
+        // expose an open side after folding. Check the face it will touch.
+        return !bed.is(Blocks.MAGMA_BLOCK) && bed.isFaceSturdy(chunk, root, frame.up);
     }
 
     void biomes(CompoundTag section, int x, int y, int z) {

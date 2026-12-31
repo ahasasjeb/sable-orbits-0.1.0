@@ -3,6 +3,7 @@ package lvjia.nadir.mixin;
 import lvjia.nadir.gravity.GravityFields;
 import lvjia.nadir.world.SurfaceWalker;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -26,6 +27,15 @@ abstract class SpacePlayerMixin extends LivingEntity {
     private void walkPlanet(Vec3 input, CallbackInfo ci) {
         var player = (Player) (Object) this;
         if (player.isLocalPlayer() && nadir$walker.travel(player, input, jumping)) ci.cancel();
+    }
+
+    @Inject(method = "canPlayerFitWithinBlocksAndEntitiesWhen", at = @At("HEAD"), cancellable = true)
+    private void surfacePose(Pose pose, CallbackInfoReturnable<Boolean> result) {
+        var player = (Player) (Object) this;
+        var surface = SurfaceWalker.surface(player);
+        if (surface != null) {
+            result.setReturnValue(SurfaceWalker.fits(player, surface, player.getDimensions(pose).height()));
+        }
     }
 
     @ModifyArg(method = "aiStep", index = 1, at = @At(value = "INVOKE",

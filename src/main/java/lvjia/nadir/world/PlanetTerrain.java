@@ -56,7 +56,10 @@ public final class PlanetTerrain {
         int extent = radius + (terrain == null ? 0 : EarthTerrain.RELIEF);
         var min = new ChunkPos(center.offset(-extent, 0, -extent));
         var max = new ChunkPos(center.offset(extent, 0, extent));
+        int total = (max.x - min.x + 1) * (max.z - min.z + 1);
+        int completed = 0;
         for (int cx = min.x; cx <= max.x; cx++) for (int cz = min.z; cz <= max.z; cz++) {
+            GenerationProgress.step("terrain", completed++, total);
             var chunk = new ChunkPos(cx, cz);
             var sections = new CompoundTag();
             int startX = chunk.getMinBlockX() - center.getX();
@@ -98,6 +101,7 @@ public final class PlanetTerrain {
             chunks.put(Long.toString(plot.toLocal(chunk).toLong()), tag);
         }
         data.put("chunks", chunks);
+        GenerationProgress.step("physics", 0, 0);
         plot.load(data);
         // Store the residual in the core once. Later edits move the centre of
         // mass and change the total without re-normalizing the planet on load.

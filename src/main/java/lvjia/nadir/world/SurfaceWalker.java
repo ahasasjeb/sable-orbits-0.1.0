@@ -53,12 +53,38 @@ public final class SurfaceWalker {
         return new Vec3(up.x, up.y, up.z);
     }
 
+    /** The walker already clears the current capsule. Test only the extra
+     * headroom when standing up, along the same axis used for movement. */
+    public static boolean fits(Player player, PlanetAtlas surface, float height) {
+        double extra = height - player.getBbHeight();
+        if (extra <= 0) return true;
+        var up = PlanetAtlas.up(surface.local());
+        var head = surface.body().logicalPose().transformPositionInverse(vector(player.position()).add(0, RADIUS, 0))
+                .fma(player.getBbHeight() - 2 * RADIUS, up);
+        var probe = new Vector3d(head);
+        move(player.level(), probe, new Vector3d(up).mul(extra), up, 2 * RADIUS);
+        return probe.distanceSquared(head.fma(extra, up)) < 1e-12;
+    }
+
+    // Repeatedly feeding the quantized vanilla look vector back into aim()
+    // accumulates a turn even when the mouse stays still.
+    private static Vector3d lookDirection(float pitch, float yaw) {
+        return new Vector3d(0, 0, 1).rotateX(Math.toRadians(pitch)).rotateY(Math.toRadians(-yaw));
+    }
+
+    // Interpolate directions instead of yaw angles when crossing a world pole.
+    public static Vector3d interpolatedLook(Player player, float partial) {
+        return lookDirection(player.xRotO, player.yRotO)
+                .lerp(lookDirection(player.getXRot(), player.getYRot()), partial);
+    }
+
     /** Keep vanilla yaw and pitch in world space for networking, picking and projectiles. */
     public static boolean turn(Player player, double horizontal, double vertical) {
         var surface = surface(player);
         if (surface == null) return false;
         var up = surface.worldUp();
-        var look = vector(player.getLookAngle()).rotateAxis(Math.toRadians(-.15 * horizontal), up.x, up.y, up.z);
+        var look = lookDirection(player.getXRot(), player.getYRot())
+                .rotateAxis(Math.toRadians(-.15 * horizontal), up.x, up.y, up.z);
         double pitch = Math.asin(Math.clamp(look.dot(up), -1, 1));
         double target = Math.clamp(pitch - Math.toRadians(.15 * vertical), -1.569, 1.569);
         tangent(look, up).mul(Math.cos(target)).fma(Math.sin(target), up);
@@ -72,15 +98,21 @@ public final class SurfaceWalker {
         return look.normalize();
     }
 
-    private static void aim(Player player, Vector3d look, boolean mouse) {
+    // Both hands use viewYaw - interpolated yBob. Keep the view on the same
+    // revolution as the player, including frames either side of +/-180°.
+    public static float continuousYaw(Vector3d look, float reference) {
         float yaw = (float) Math.toDegrees(Math.atan2(-look.x, look.z));
+        return reference + Mth.wrapDegrees(yaw - reference);
+    }
+
+    private static void aim(Player player, Vector3d look, boolean mouse) {
+        float yaw = continuousYaw(look, player.getYRot());
         float pitch = (float) -Math.toDegrees(Math.atan2(look.y, Math.hypot(look.x, look.z)));
-        float dy = Mth.wrapDegrees(yaw - player.getYRot());
         if (mouse) {
-            player.yRotO += dy;
+            player.yRotO += yaw - player.getYRot();
             player.xRotO += pitch - player.getXRot();
         }
-        player.setYRot(player.getYRot() + dy);
+        player.setYRot(yaw);
         player.setXRot(pitch);
     }
 
@@ -123,7 +155,7 @@ public final class SurfaceWalker {
             rotation.transformInverse(velocity);
         }
         var oldUp = PlanetAtlas.up(position.sub(origin, new Vector3d()));
-        var look = rotation.transformInverse(vector(player.getLookAngle()));
+        var look = rotation.transformInverse(lookDirection(player.getXRot(), player.getYRot()));
         var forward = tangent(new Vector3d(look), oldUp);
         var left = oldUp.cross(forward, new Vector3d());
         boolean flying = player.getAbilities().flying;
@@ -139,7 +171,9 @@ public final class SurfaceWalker {
             var fluid = player.level().getFluidState(BlockPos.containing(position.x, position.y, position.z));
             if (!fluid.isEmpty()) normalSpeed = jumping ? .17 : Math.max(-.12, normalSpeed - .02);
             else if (jumping && player.onGround()) normalSpeed = .42;
-            else if (player.onGround()) normalSpeed = -.085;
+            // Just establish contact. A full gravity step can catch adjacent
+            // voxel seams before the supporting face is resolved.
+            else if (player.onGround()) normalSpeed = -1e-6;
             else normalSpeed -= .08 * surface.gravity();
             velocity.fma(Math.max(-3, normalSpeed), oldUp);
         }
@@ -220,9 +254,17 @@ public final class SurfaceWalker {
         if (d2 >= RADIUS * RADIUS || d2 < 1e-14) return false;
         double distance = Math.sqrt(d2);
         normal.div(distance);
-        foot.fma(RADIUS - distance, normal);
-        point.fma(RADIUS - distance, normal);
+        double support = normal.dot(up);
+        double correction = RADIUS - distance;
+        if (support > .5) {
+            // At a ridge the foot's up and the contact normal disagree.
+            // Undo the downward step along up so it cannot drive us sideways.
+            correction /= support;
+            normal.set(up);
+        }
+        foot.fma(correction, normal);
+        point.fma(correction, normal);
         velocity.fma(-Math.min(0, velocity.dot(normal)), normal);
-        return normal.dot(up) > .5;
+        return support > .5;
     }
 }

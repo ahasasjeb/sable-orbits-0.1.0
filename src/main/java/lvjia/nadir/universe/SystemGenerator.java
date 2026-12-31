@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.world.EarthTerrain;
+import lvjia.nadir.world.GenerationProgress;
 import lvjia.nadir.world.PlanetTerrain;
 import lvjia.nadir.world.PlanetaryWorld;
 import lvjia.nadir.satellite.StationKeeping;
@@ -23,6 +24,7 @@ import static lvjia.nadir.universe.Celestial.*;
 /** One-shot generation. Runtime tracking and save restoration stay in SolarSystem. */
 final class SystemGenerator {
     private final SolarSystem solar;
+    private int bodyIndex;
     private List<EarthTerrain.Resident> residents = List.of();
 
     SystemGenerator(SolarSystem solar) {
@@ -63,6 +65,7 @@ final class SystemGenerator {
         }
         // Horizons gives every family relative to the same Sun. Recenter the
         // entire system once, preserving all heliocentric position/velocity pairs.
+        GenerationProgress.stage("orbits");
         recenter(system);
         for (Seed seed : system) {
             seed.position.y += OrbitalSpace.PLANE;
@@ -72,7 +75,9 @@ final class SystemGenerator {
             EarthRotation.sync(container.getLevel(), container, solar);
             for (var resident : residents) resident.spawn(container.getLevel());
         }
+        GenerationProgress.stage("satellite");
         launch(container);
+        GenerationProgress.stage("belt");
         belt.generate(container.getLevel(), Nadir.center(sun.body), sun.velocity, sun.mass());
     }
 
@@ -167,6 +172,7 @@ final class SystemGenerator {
     }
 
     private Seed create(ServerSubLevelContainer container, Celestial type) {
+        if (type.coreMass > 0) GenerationProgress.beginBody(type, ++bodyIndex);
         Pose3d pose = new Pose3d();
         pose.position().set(0, OrbitalSpace.PLANE, 0);
         ServerSubLevel body = (ServerSubLevel) container.allocateNewSubLevel(pose);

@@ -20,7 +20,7 @@ allprojects {
                 new File(dir, 'config').mkdirs()
                 new File(dir, 'config/fml.toml').text = 'versionCheck=false\nmaxThreads=4\n'
                 new File(dir, 'server.properties').text = """level-type=sable_orbits:planetary
-level-seed=12619
+level-seed=${project.findProperty('planetSeed') ?: 12619}
 server-ip=127.0.0.1
 server-port=0
 view-distance=3

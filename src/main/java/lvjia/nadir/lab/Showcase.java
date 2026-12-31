@@ -21,6 +21,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.FlatLevelSource;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -54,20 +55,20 @@ public final class Showcase extends SavedData {
         return tag;
     }
 
-    private static boolean isLab(ServerLevel ground) {
-        return ground.getChunkSource().getGenerator() instanceof FlatLevelSource flat
+    public static boolean isLab(ChunkGenerator generator) {
+        return generator instanceof FlatLevelSource flat
                 && flat.settings().getBiome().is(LAB);
     }
 
     private static Showcase state(ServerLevel ground) {
-        return isLab(ground) ? ground.getDataStorage().get(FACTORY, FILE) : null;
+        return isLab(ground.getChunkSource().getGenerator()) ? ground.getDataStorage().get(FACTORY, FILE) : null;
     }
 
     @SubscribeEvent
     public static void prepare(ServerStartedEvent event) {
         var server = event.getServer();
         var ground = server.overworld();
-        if (!isLab(ground) || ground.getDataStorage().get(FACTORY, FILE) != null) return;
+        if (!isLab(ground.getChunkSource().getGenerator()) || ground.getDataStorage().get(FACTORY, FILE) != null) return;
         ground.getDataStorage().computeIfAbsent(FACTORY, FILE).setDirty();
         server.setDifficulty(Difficulty.PEACEFUL, true);
         server.setDefaultGameType(GameType.CREATIVE);

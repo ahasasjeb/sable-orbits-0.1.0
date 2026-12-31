@@ -19,6 +19,7 @@ import lvjia.nadir.gravity.GravityFields;
 import lvjia.nadir.imaging.PhotoPrinter;
 import lvjia.nadir.imaging.device.CameraDevices;
 import lvjia.nadir.imaging.device.CameraPeripheral;
+import lvjia.nadir.lab.Showcase;
 import lvjia.nadir.network.OrbitNetwork;
 import lvjia.nadir.satellite.OrbitComputers;
 import lvjia.nadir.satellite.SatelliteBlock;
@@ -107,7 +108,8 @@ public final class Nadir {
     @SubscribeEvent
     public void start(ServerStartedEvent event) {
         var server = event.getServer();
-        if (!PlanetaryWorld.isSurface(server.overworld())) return;
+        var ground = server.overworld();
+        if (!PlanetaryWorld.isSurface(ground) && !Showcase.isLab(ground.getChunkSource().getGenerator())) return;
         var space = PlanetaryWorld.orbit(server);
         if (space == null) return;
         // Build the persistent plots during world setup, before the first player joins.

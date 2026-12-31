@@ -18,11 +18,15 @@ abstract class SpaceEntityMixin {
         if ((Object) this instanceof Player player && SurfaceWalker.turn(player, x, y)) ci.cancel();
     }
 
-    @Inject(method = {"getEyePosition()Lnet/minecraft/world/phys/Vec3;", "getEyePosition(F)Lnet/minecraft/world/phys/Vec3;"},
-            at = @At("RETURN"), cancellable = true)
+    @Inject(method = "getEyePosition()Lnet/minecraft/world/phys/Vec3;", at = @At("RETURN"), cancellable = true)
     private void surfaceEye(CallbackInfoReturnable<Vec3> result) {
+        interpolatedSurfaceEye(1, result);
+    }
+
+    @Inject(method = "getEyePosition(F)Lnet/minecraft/world/phys/Vec3;", at = @At("RETURN"), cancellable = true)
+    private void interpolatedSurfaceEye(float partial, CallbackInfoReturnable<Vec3> result) {
         if ((Object) this instanceof Player player) {
-            var offset = SurfaceWalker.eyeOffset(player, 1);
+            var offset = SurfaceWalker.eyeOffset(player, partial);
             if (offset != Vec3.ZERO) result.setReturnValue(result.getReturnValue().add(offset));
         }
     }

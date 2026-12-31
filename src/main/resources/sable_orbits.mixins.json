@@ -9,8 +9,12 @@
     "SpaceItemMixin", "SpaceDragMixin", "SpaceInertiaMixin", "SpaceHookMixin",
     "SpaceBoatMixin", "SpaceCartMixin", "PlanetPhysicsMixin", "PlanetPressureMixin",
     "PlanetLightMixin", "PlanetBurnMixin", "PlanetSensorMixin", "PlanetSandMixin", "PlanetWaterMixin",
+    "PlanetFluidContactMixin", "PlanetWaterContactMixin", "PlanetLavaMixin",
+    "PlanetPlantMixin", "PlanetPlantUpdateMixin", "PlanetSeagrassMixin",
+    "PlanetKelpMixin", "PlanetKelpHeadMixin", "PlanetKelpBodyMixin", "PlanetKelpMealMixin",
     "CoreMassMixin", "PlanetConnectivityMixin", "OrbitChunkTicketsMixin"
   ],
-  "client": ["SpaceFlightMixin", "TerminalWidgetMixin", "PlanetPickMixin", "PlanetCameraMixin", "PlanetSkyMixin", "PlanetTimeMixin", "PlanetExposureMixin"],
+  "client": ["SpaceFlightMixin", "TerminalWidgetMixin", "PlanetPickMixin", "PlanetCameraMixin", "PlanetOrientationMixin",
+    "PlanetLiquidRenderMixin", "PlanetPlantRenderMixin", "PlanetSkyMixin", "PlanetTimeMixin", "PlanetExposureMixin"],
   "injectors": { "defaultRequire": 1 }
 }
