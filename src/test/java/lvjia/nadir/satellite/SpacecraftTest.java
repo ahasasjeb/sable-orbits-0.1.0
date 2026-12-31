@@ -8,6 +8,24 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SpacecraftTest {
+    @Test void metersOnlyDeliveredPropulsionIncludingPartialBurns() {
+        var power = new PowerBus();
+        power.restore(20);
+        assertEquals(1, power.supply(4));     // attitude
+        assertTrue(power.spend(3));           // command
+        power.sample(0, 0, 0, true, true);
+        power.sample(4, 0, 0, true, true);   // 0.3 J avionics
+        assertEquals(0, power.propulsionConsumed);
+        assertEquals(1, power.supplyThrust(10));
+        assertEquals(6, power.propulsionConsumed, 1e-12);
+        assertEquals(6.7 / 12, power.supplyThrust(20), 1e-12);
+        assertEquals(12.7, power.propulsionConsumed, 1e-12);
+        assertEquals(20, power.consumed, 1e-12);
+        for (double impulse : new double[]{0, -1, Double.NaN, Double.POSITIVE_INFINITY, 10})
+            assertEquals(0, power.supplyThrust(impulse));
+        assertEquals(12.7, power.propulsionConsumed, 1e-12);
+    }
+
     @Test void eclipseAndBrownout() {
         var power = new PowerBus();
         power.restore(50);

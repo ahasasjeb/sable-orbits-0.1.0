@@ -140,23 +140,24 @@ rom/programs/orbits/ground change-me download 1 earth.png
 | --- | --- |
 | `orbit.isOnboard()` | 所有电脑可查询本机是否在卫星上。其余飞控接口每次都校验位置 |
 | `orbit.telemetry()` | 返回位置、镜头坐标 eye、速度、质量、角速度 spin、前向 forward、上方 up、引力加速度 gravity、推力 force、喷口位掩码 jets、航态和轨道参数。着陆试飞期间位置、速度、镜头和船体方向均使用全局轨道坐标 |
-| `orbit.power()` | 电量 charge、容量 capacity（J）、percent、发电 generated 和耗电 draw（W）、本次加载以来已耗能 consumed（J）、面板数 panels、相对辐照度 flux、是否完全遮光 eclipse、是否自制 manufactured |
+| `orbit.power()` | 电量 charge、容量 capacity（J）、percent、发电 generated 和耗电 draw（W）、本次加载以来总耗能 consumed 及其中的平移推进耗能 propulsionConsumed（J）、面板数 panels、相对辐照度 flux、是否完全遮光 eclipse、是否自制 manufactured |
 | `orbit.panels()` | 自制卫星返回 left 和 right 两块板的 pitch、tilt 及 automatic=false。自然卫星返回 automatic=true |
 | `orbit.panel("left", pitch, tilt)` | 仅用于自制卫星。left、right、both 分别选择机身局部 −X、+X 或两块板。俯仰角 pitch 为 −180° 至 180°，倾角 tilt 为 −90° 至 90°，省略时取 0° |
 | `orbit.panel("both", "sun")` | 按当前姿态和各自的支点对准太阳一次。持续追日可运行 `rom/programs/orbits/solar` |
-| `orbit.plan()` | maxAcceleration 是当前质量下的最大加速度，deltaV 是剩余电量全部用于电推时的理想速度增量。已有轨道时还返回目标 UUID、近远心距 periapsis / apoapsis、参考半径 referenceRadius、实际半径减参考半径 radialError 和参考周期 period（秒） |
+| `orbit.plan()` | maxAcceleration 是当前质量下的最大加速度，deltaV 是剩余电量全部用于电推时的理想速度增量。会合或航点任务另有本航段的巡航设定 cruiseSpeed。已有轨道时还返回目标 UUID、近远心距 periapsis / apoapsis、参考半径 referenceRadius、实际半径减参考半径 radialError 和参考周期 period（秒） |
 | `orbit.relative(name)` | 相对位置 delta、相对速度 velocity、距离 distance、接近速度 closingSpeed、视线可达 visible。closestTime 和 closestDistance 按当前相对速度预测未来 120 秒内最近接近的秒数和距离 |
 | `orbit.history()` | 飞行记录仪，每秒一行，保存最近两分钟的位置、速度、质量、太阳辐照度、任务、喷口和避障状态，重启清空 |
 | `orbit.scan(range=512, offset=0)` | 每页最多 64 个目标，含休眠小行星与加载中的玩家刚体。下一页将 offset 增加 64 |
 | `orbit.inspect(name)` | 返回目标的 id、type、position、velocity、mass、radius 和 distance。具有六面地表的天体还提供 surfaceGravity（地球重力倍数）、gravityRange（格）和 escapeSpeed（当前位置相对该天体的逃逸速度，格/秒）。`surface` 返回最近面的 `face`、面宽 `width`、垂直格距 `kmPerBlock`、距参考面的 `altitudeKm`、介质 `layer`、压力 `pressureBar` 和相对地球海平面密度 `relativeDensity`。`j2000` 包含参考轨道的半长轴（公里）、偏心率、倾角和周期（天）。opticalCenter 为几何参考中心，camera 包含同一游戏刻的 tick、eye、forward、up、right、spin |
 | `orbit.setOrbit(name, a, phase=0, inclination=0, node=0, e=0.012)` | 半长轴允许小数，最大 8192 轨道格，偏心率须满足 0 < e ≤ 0.85，近心点须留出空间。倾角 180 度可逆行 |
-| `orbit.fly("rendezvous", name, speed=12)` | 接近并匹配目标速度，在包围球外留出余量 |
+| `orbit.fly("rendezvous", name [, speed])` | 接近并匹配目标速度，在包围球外留出余量。省略速度时按质量、航程和当前接近速度选取经济巡航 |
 | `orbit.fly("impact", name, speed=12)` | 持续追击目标，忽略对该目标的避障。其他障碍仍会触发修正。可指定另一个刚体的 UUID |
-| `orbit.fly("waypoint", x,y,z, speed=12)` | 前往世界坐标并刹停。上述速度上限均为 48 |
+| `orbit.fly("waypoint", x,y,z [, speed])` | 前往世界坐标并刹停，采用同样的经济巡航。显式巡航速度范围仍为 (0, 48] |
 | `orbit.fly("velocity", x,y,z)` | 跟随世界速度向量，模长最大 48 |
 | `orbit.fly("burn", fx,fy,fz, seconds)` | 施加有界世界推力 0.05 至 60 秒，结束回到已设轨道 |
 | `orbit.fly("localBurn", fx,fy,fz, seconds)` | 与 burn 相同，改用机身局部坐标。沿 +Z 施力会点燃正面喷口 |
 | `orbit.fly("hold")`、`orbit.fly("coast")`、`orbit.fly("orbit")` | 定点、滑行、恢复绕轨。滑行时避障仍可介入 |
+| `orbit.fly("freefall")` | 关闭飞控的平移推进与姿态控制，不取消引力、不限物理速度。避障只报警不施力；离开此模式后原有的避障及姿态设置重新生效 |
 | `orbit.setAvoidance(enabled)` | 允许或禁止默认避障 |
 | `orbit.attitude("level")`、`"damp"`、`"free"` | 自动调平并消旋、仅消旋、放开姿态控制 |
 | `orbit.attitude("rate", x,y,z)` | 跟随机身坐标系角速度，模长最大 1 弧度/秒 |
@@ -175,9 +176,28 @@ rom/programs/orbits/ground change-me download 1 earth.png
 
 为保护服务器，最多同时保留 64 个待处理或正在处理的曝光，冻结快照预算单张 32 MiB、全服 128 MiB。超限会明确报错，不扣电、不降分辨率，也不会改到另一个时刻再拍。每颗卫星保留最近 4 个已处理的编号，全服成片缓存最多 128 个编号、160 MiB PNG，先淘汰最早完成的；淘汰后不能再下载，但最新的可打印预览单独随存档保存。重要原图请及时存盘。
 
+### 在木星附近无动力飞掠
+
+默认 `rendezvous` 和 `waypoint` 在下达命令时选一次巡航设定：短航段可以慢至 3 格/秒，长途仍可达 12 格/秒；末段照常按实际制动力刹车。飞控按简化的起停预算同时考虑加速、刹车（约 `2 × 0.6 × 质量 × 速度` J）和在途待机（约 `1.5 × 航程 / 速度` J），而不为“省电”一味放慢。已经朝目标移动时，在上述区间内也不会仅为经济巡航主动降低设定值。会合使用相对目标的速度和扣除两侧包围球及停靠间隔的航程。显式传入速度可覆盖此策略；这些都是主动导航的设定，不会限制自由飞掠的实际速度。
+
+先让卫星进入从木星侧面掠过、有足够净空的航线，再在星载电脑关闭推进。不要用一直指向木星的会合命令来代替飞掠。下面的读数只做观测，不控制卫星：
+
+```lua
+orbit.fly("freefall")
+local before = orbit.power().propulsionConsumed
+local function speed(v) return math.sqrt(v.x*v.x + v.y*v.y + v.z*v.z) end
+for i = 1, 10 do
+    local j, s = orbit.relative("jupiter"), orbit.relative("sun")
+    print(j.distance, speed(j.velocity), speed(s.velocity), orbit.power().propulsionConsumed - before)
+    sleep(1)
+end
+```
+
+比较进入和离开时**距木星相同**的位置：木星系速度主要改变方向；日心系的速度大小可能增加，也可能减少。在最低点比进场快，本身不能证明弹弓助推。最后一列是自切换以来卫星飞控的平移推进耗能，纯引力飞掠为 0 J；太阳能充电和电脑待机是另一笔账。自装的外部推进器须另行停机。自由落体不保证避开行星和卫星，`closestDistance` 只是直线预测。需要结束时下达新的飞行命令，例如已设轨道的卫星可执行 `orbit.fly("orbit")`。明确选择的 `freefall` 会保存，服务器重启后也不会擅自点火；旧档和其他临时飞行命令仍按原规则恢复。推进耗能计数在重载后从零开始。
+
 ### 电量预算
 
-电池容量 120,000 J，工作待机功耗 1.5 W。两块板分别计算，每块在 1 AU 时发电 90 W，最近处限为 180 W。完全进入阴影时停止发电。星体按转动后的立方体检测，碎块按剩余的方块检测。传感器读取免费，设置轨道、切换飞行任务、设置姿态、开关避障依次消耗 12、3、2、1 J。每 1 N·s 电推冲量消耗 0.6 J。拍照消耗 `15 + 宽 * 高 / 10000` J。
+电池容量 120,000 J，工作待机功耗 1.5 W。两块板分别计算，每块在 1 AU 时发电 90 W，最近处限为 180 W。完全进入阴影时停止发电。星体按转动后的立方体检测，碎块按剩余的方块检测。传感器读取免费，设置轨道、切换飞行任务、设置姿态、开关避障依次消耗 12、3、2、1 J；切入 `freefall` 断推免费。每 1 N·s 实际交付的平移冲量仍消耗 0.6 J；较小的速度改变量自然少用推进电能，但更长的飞行可能增加待机耗电。拍照消耗 `15 + 宽 * 高 / 10000` J。
 
 自制卫星的板面初始朝机身局部 +Y。先绕局部 Z 轴转动 tilt，再绕 X 轴转动 pitch。板面正对太阳时获得全部光照，倾斜时按入射角余弦降低发电，背光时发电为零。关机、拆除电脑和重载存档都会保留最后的局部角度。调节太阳能板无需电量，电池耗尽时可以重新对准太阳充电。
 
@@ -221,4 +241,4 @@ engine.pulse(75, 20)         -- 20 刻后归零
 
 ### 控制周期与限制
 
-内置 Cobalt 解释器只运行模组自带的 [autopilot.lua](../src/main/resources/lvjia/nadir/autopilot.lua)，每四刻根据导航采样决定任务、接近速度、避让力度和姿态控制。玩家程序运行在 CC 自身的 Lua 环境中。Java 负责逐物理步施力、传感器计算和图像处理。系统按加装后的质量限推，避障用四秒相对直线预测和包围球，不能保证避开高速、突发或密集碰撞。轨道保存到存档，临时任务、姿态和避障覆盖在重启时清除。自然卫星回到已保存轨道，自制卫星等待 CC 命令。
+内置 Cobalt 解释器只运行模组自带的 [autopilot.lua](../src/main/resources/lvjia/nadir/autopilot.lua)，每四刻根据导航采样决定任务、接近速度、避让力度和姿态控制。玩家程序运行在 CC 自身的 Lua 环境中。Java 负责逐物理步施力、传感器计算和图像处理。系统按加装后的质量限推，避障用四秒相对直线预测和包围球，不能保证避开高速、突发或密集碰撞。轨道和明确设置的断推状态保存到存档，其他临时任务、姿态和避障覆盖在重启时清除。未设置断推时，预置卫星回到已保存轨道，自制卫星等待 CC 命令。

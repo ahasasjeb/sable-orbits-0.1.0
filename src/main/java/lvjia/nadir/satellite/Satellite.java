@@ -78,6 +78,7 @@ public final class Satellite extends SavedData {
         if (Double.isFinite(e)) flight.eccentricity = Math.clamp(e, 0, 0.85);
         flight.power.restore(tag.getDouble("charge"));
         if (tag.contains("landing")) flight.landing = LandingMission.load(tag.getCompound("landing"));
+        if (tag.getBoolean("freefall") && !flight.onMission()) flight.cutControl("freefall");
         flight.camera.loadPrint(tag);
         if (tag.contains("panels")) {
             var data = tag.getCompound("panels");
@@ -107,6 +108,8 @@ public final class Satellite extends SavedData {
         tag.putDouble("node", node);
         tag.putDouble("eccentricity", eccentricity);
         tag.putDouble("charge", power.charge);
+        if (mission.equals("freefall")) tag.putBoolean("freefall", true);
+        else tag.remove("freefall");
         if (landing != null) tag.put("landing", landing.save());
         var print = camera.printable();
         if (print != null) tag.put("print", print);
@@ -134,7 +137,7 @@ public final class Satellite extends SavedData {
         dirty();
     }
 
-    // Temporary overrides never survive a server restart. Keep the saved orbit as a safe return mode.
+    // Only a deliberate propulsion cutoff survives a restart, never an armed maneuver.
     record Sample(long tick, Vector3d position, Vector3d velocity, double mass, double flux,
                   String mission, int jets, boolean hazard) {}
     final ArrayDeque<Sample> recorder = new ArrayDeque<>(120);
@@ -150,13 +153,25 @@ public final class Satellite extends SavedData {
     }
 
     void disarm() {
-        mission = "coast";
+        cutControl(mission.equals("freefall") ? "freefall" : "coast");
         attitude = "free";
-        tracking = destination = null;
-        pursuit = null;
+        tracking = null;
         avoid = online = false;
+    }
+
+    private void cutControl(String mode) {
+        mission = mode;
+        destination = null;
+        pursuit = null;
         burnSeconds = 0;
-        order = new Guidance.Order("coast", 0, 0, 0, false);
+        order = new Guidance.Order(mode, 0, 0, 0, false);
+    }
+
+    void enterFreefall() {
+        if (!mission.equals("freefall")) {
+            cutControl("freefall");
+            dirty();
+        }
     }
 
     boolean spend(double joules) {
@@ -353,7 +368,7 @@ public final class Satellite extends SavedData {
                 burnSeconds -= dt;
                 if (burnSeconds <= 0) resume();
             }
-            case "coast" -> { }
+            case "coast", "freefall" -> { }
             default -> {
                 var other = pursuit;
                 if (other != null) {
@@ -375,7 +390,7 @@ public final class Satellite extends SavedData {
     private void burn(ServerSubLevel body, Vector3d impulse, double mass, double dt) {
         if (!force.isFinite()) return;
         StationKeeping.limit(force, mass);
-        force.mul(power.supply(PowerBus.JOULES_PER_IMPULSE * force.length() * dt));
+        force.mul(power.supplyThrust(force.length() * dt));
         if (force.lengthSquared() > 0) dirty();
         lastForce.set(force);
         impulse.fma(dt, force);
