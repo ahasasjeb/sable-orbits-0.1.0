@@ -1,9 +1,11 @@
 package lvjia.nadir.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import lvjia.nadir.network.SystemSnapshot.Entry;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.world.Atmosphere;
+import lvjia.nadir.world.EarthClouds;
 import lvjia.nadir.world.PlanetAtlas;
 import lvjia.nadir.world.PlanetDaylight;
 import lvjia.nadir.world.SurfaceWalker;
@@ -26,6 +28,9 @@ import java.util.List;
 public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
     private static final Vec3 VACUUM_FOG = new Vec3(0.008, 0.012, 0.03);
     private final Quaternionf zenith = new Quaternionf();
+    private final Quaternionf cloudRotation = new Quaternionf();
+    private final Vector3d cloudEye = new Vector3d();
+    private int cloudFace = -1;
     private final Vector3d light = new Vector3d();
     private List<Entry> bodies = List.of();
     private Entry nearest;
@@ -59,6 +64,7 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
     }
 
     void clear() {
+        cloudFace = -1;
         bodies = List.of();
         nearest = null;
         exposure = 1;
@@ -165,13 +171,54 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
         float weather = active() && nearest.type() == Celestial.EARTH ? 1 - level.getRainLevel(partial) * opacity() : 1;
         float stars = active() ? Mth.lerp(opacity(), transmission, level.getStarBrightness(partial) * 2) : 0;
         Vec3 eye = SpaceRenderer.orbitalEye(level, camera.getPosition());
+        cloudFace = -1;
+        if (active() && nearest.type() == Celestial.EARTH) {
+            nearest.rotation().transformInverse(cloudEye.set(eye.x, eye.y, eye.z).sub(nearest.center()));
+            if (Math.abs(cloudEye.get(cloudEye.maxComponent())) <= EarthClouds.TOP) {
+                cloudFace = switch (PlanetAtlas.normal(cloudEye)) {
+                    case SOUTH -> 0;
+                    case EAST -> 1;
+                    case NORTH -> 2;
+                    case WEST -> 3;
+                    case UP -> 4;
+                    case DOWN -> 5;
+                };
+                // The axes match the top-left and UV directions of the orbital cube.
+                cloudRotation.identity();
+                if (cloudFace < 4) cloudRotation.rotateY((float) (cloudFace * Math.PI / 2)).rotateX((float) (Math.PI / 2));
+                if (cloudFace == 5) cloudRotation.rotateX((float) Math.PI);
+                cloudRotation.transformInverse(cloudEye);
+                cloudRotation.premul(nearest.rotation());
+            }
+        }
         SpaceRenderer.drawSky(level, view, projection, eye, billboard, bodies, transmission * weather, stars * weather, partial);
+    }
+
+    public boolean localClouds() { return cloudFace >= 0; }
+
+    public Matrix4f cloudView(Matrix4f view) {
+        return new Matrix4f(view).rotate(cloudRotation).scale(EarthClouds.SCALE);
+    }
+
+    public Vector3d cloudCoordinates(ClientLevel level, int ticks, float partial) {
+        double time = level.getGameTime() + (level.tickRateManager().isFrozen() ? 0.0 : (double) partial);
+        double phase = (time % EarthClouds.PERIOD) / EarthClouds.PERIOD;
+        double u = EarthClouds.u(cloudFace, phase) * 256 + (cloudEye.x + EarthClouds.TOP) / EarthClouds.CELL;
+        double v = EarthClouds.v(cloudFace) * 256 + (cloudEye.z + EarthClouds.TOP) / EarthClouds.CELL;
+        // Compensate vanilla's renderer clock and grid origin so the top is
+        // stationary against the orbital texture when the observer flies up.
+        return new Vector3d(12 * u - (ticks + partial) * .03f,
+                getCloudHeight() + 4.33 - (EarthClouds.TOP - cloudEye.y) / EarthClouds.SCALE, 12 * (v - .33));
+    }
+
+    public void bindClouds() {
+        RenderSystem.setShaderTexture(0, AtmosphereRenderer.cloudTexture());
     }
 
     @Override
     public boolean renderClouds(ClientLevel level, int ticks, float partial, PoseStack stack, double x, double y,
                                 double z, Matrix4f view, Matrix4f projection) {
-        return true;
+        return !localClouds();
     }
 
     @Override

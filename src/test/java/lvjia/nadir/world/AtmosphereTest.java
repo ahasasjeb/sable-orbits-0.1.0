@@ -50,13 +50,36 @@ class AtmosphereTest {
                 }
             }
         }
+        var winds = CloudLayer.visible(VENUS, true, new Vector3d(0, 90, 0), 250);
+        assertNotEquals(winds.getFirst().phase(), winds.getLast().phase());
         var above = CloudLayer.visible(EARTH, true, new Vector3d(0, 90, 0), 250);
-        assertEquals(2, above.size());
-        assertNotEquals(above.getFirst().phase(), above.getLast().phase());
+        assertEquals(1, above.size());
+        assertNotNull(above.getFirst().earth());
+        assertEquals(EarthClouds.TOP, above.getFirst().radius());
+        assertEquals(1.0 / 256, CloudLayer.visible(EARTH, true, new Vector3d(0, 90, 0), 400)
+                .getFirst().phase());
         assertEquals(16, above.getFirst().faces());
         var ground = CloudLayer.visible(EARTH, true, new Vector3d(0, 64, 0), 250);
         assertEquals(63, ground.getFirst().faces());
         assertEquals(above.getLast().radius(), ground.getFirst().radius());
+    }
+
+    @Test
+    void earthCloudsMoveExactlyOneVanillaCellEveryFourHundredTicks() {
+        var eye = new Vector3d(0, 0, 250);
+        var first = CloudLayer.visible(EARTH, true, eye, 0).getFirst();
+        var second = CloudLayer.visible(EARTH, true, eye, 400).getFirst();
+        int clear = 0, cloudy = 0;
+        for (int face = 0; face < 6; face++) {
+            for (int i = 0; i < EarthClouds.CELLS - 1; i++) {
+                double u = (i + .5) / EarthClouds.CELLS;
+                int pixel = second.earth().sample(face, second.phase(), u, .5);
+                assertEquals(first.earth().sample(face, first.phase(), u + 1.0 / EarthClouds.CELLS, .5), pixel);
+                if ((pixel >>> 24) == 0) clear++;
+                else cloudy++;
+            }
+        }
+        assertTrue(clear > 0 && cloudy > 0);
     }
 
     @Test

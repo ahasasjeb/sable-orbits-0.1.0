@@ -12,8 +12,6 @@ void main() {
     float row = floor(texCoord0.y);
     vec3 local = vertexColor.rgb * 2.0 - 1.0;
     vec3 p = normalize(local);
-    // EarthRotation places the playable north pole on the -X face.
-    if (row < 2.0) p = vec3(p.y, -p.x, p.z);
     float longitude = atan(p.x, p.z) / 6.2831853 + 0.5 + texCoord0.x;
     float latitude = acos(clamp(p.y, -1.0, 1.0)) / 3.14159265;
     float light = 2.0 * fract(texCoord0.y);

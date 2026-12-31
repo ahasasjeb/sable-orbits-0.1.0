@@ -11,7 +11,10 @@ import lvjia.nadir.network.SystemSnapshot.Entry;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.world.Atmosphere;
 import lvjia.nadir.world.CloudLayer;
+import lvjia.nadir.world.EarthClouds;
 import lvjia.nadir.world.PlanetAtlas;
+import net.minecraft.client.CloudStatus;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
@@ -33,6 +36,8 @@ import java.util.List;
 final class AtmosphereRenderer {
     private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath(
             Nadir.ID, "textures/space/weather.png");
+    private static final ResourceLocation VANILLA = ResourceLocation.withDefaultNamespace("textures/environment/clouds.png");
+    private static final ResourceLocation SHARED = ResourceLocation.fromNamespaceAndPath(Nadir.ID, EarthClouds.SHARED);
     private static ShaderInstance shader;
     private final Entry body;
     private final double distance;
@@ -45,6 +50,9 @@ final class AtmosphereRenderer {
 
     @SubscribeEvent
     public static void register(RegisterShadersEvent event) throws IOException {
+        try (var clouds = event.getResourceProvider().open(VANILLA)) {
+            EarthClouds.loadLocal(clouds);
+        }
         event.registerShader(new ShaderInstance(event.getResourceProvider(),
                 ResourceLocation.fromNamespaceAndPath(Nadir.ID, "weather"), DefaultVertexFormat.POSITION_TEX_COLOR),
                 loaded -> shader = loaded);
@@ -73,6 +81,9 @@ final class AtmosphereRenderer {
         // Opaque giant decks stop light from background stars, moons and rings.
         decks(skies, true);
         decks(skies, false);
+        for (var sky : skies) {
+            if (sky.body.type() == Celestial.EARTH) sky.earthClouds();
+        }
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         var glow = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         for (var sky : skies) {
@@ -89,10 +100,41 @@ final class AtmosphereRenderer {
         RenderSystem.depthMask(opaque);
         var mesh = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
         for (var sky : skies) for (var layer : sky.layers) {
-            if ((layer.opacity() == 1) == opaque) sky.cloud(mesh, layer);
+            if (layer.earth() == null && (layer.opacity() == 1) == opaque) sky.cloud(mesh, layer);
         }
         var data = mesh.build();
         if (data != null) BufferUploader.drawWithShader(data);
+    }
+
+    static ResourceLocation cloudTexture() {
+        return Minecraft.getInstance().hasSingleplayerServer() ? VANILLA : SHARED;
+    }
+
+    // The near view uses LevelRenderer's actual cloud mesh. From orbit,
+    // project the tops of the same cells once onto each visible cube face.
+    private void earthClouds() {
+        if (Minecraft.getInstance().options.getCloudsType() == CloudStatus.OFF) return;
+        var layer = layers.getFirst();
+        if (body.mass() > 0 && layer.faces() == 0x3f) return;
+        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+        RenderSystem.setShaderTexture(0, cloudTexture());
+        var mesh = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        float radius = (float) layer.radius();
+        float span = EarthClouds.CELLS / 256f;
+        for (int face = 0; face < 6; face++) {
+            if ((layer.faces() & 1 << face) == 0) continue;
+            float sun = .25f + .75f * Math.max(0, SpaceRenderer.NORMALS[face].dot(light));
+            float u = (float) EarthClouds.u(face, layer.phase());
+            float v = (float) EarthClouds.v(face);
+            for (int i = 0; i < 4; i++) {
+                int corner = SpaceRenderer.CORNERS[face][i];
+                int x = (corner & 1) * 2 - 1, y = (corner & 2) - 1, z = (corner & 4) / 2 - 1;
+                mesh.addVertex(transform, x * radius, y * radius, z * radius)
+                        .setUv(u + (i == 1 || i == 2 ? span : 0), v + (i >= 2 ? span : 0))
+                        .setColor(sun, sun, sun, layer.opacity());
+            }
+        }
+        BufferUploader.drawWithShader(mesh.buildOrThrow());
     }
 
     private void cloud(BufferBuilder mesh, CloudLayer.View layer) {

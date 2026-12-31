@@ -92,7 +92,7 @@ public final class Atmosphere {
         if (profile == null || profile.opacity < .05 || body == SUN) return 0;
         if (!terrain) return Math.min(body.radiusKm() * .07, profile.hazeKm) / OrbitMath.KM_PER_BLOCK;
         return switch (body) {
-            case EARTH -> 21;
+            case EARTH -> 13;
             case JUPITER, SATURN, URANUS, NEPTUNE -> 7;
             case TITAN, VENUS -> 5;
             default -> Math.min(2, profile.hazeKm / TERRAIN_KM);
@@ -117,7 +117,7 @@ public final class Atmosphere {
         if (height <= 0 || side * focalPixels < 10 * distance) return null;
         var air = atAltitude(type, 0);
         int bands = Math.clamp((int) Math.ceil(height * focalPixels / distance), 4, 24);
-        return new Limb(side * .5, height, bands, air.skyColor(), air.opacity());
+        return new Limb(side * .5, height, bands, air.skyColor(), type == EARTH ? .55 : air.opacity());
     }
 
     public static Sample atAltitude(Celestial body, double km) {

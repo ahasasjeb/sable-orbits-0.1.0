@@ -11,12 +11,32 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.ModifyArgs;
 import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 @Mixin(LevelRenderer.class)
 abstract class PlanetSkyMixin {
     @Shadow private ClientLevel level;
+    @Shadow private int ticks;
+
+    @ModifyArgs(method = "renderLevel", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/LevelRenderer;renderClouds(Lcom/mojang/blaze3d/vertex/PoseStack;Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;FDDD)V"))
+    private void earthCloudFrame(Args args) {
+        if (!(level.effects() instanceof PlanetSky sky && sky.localClouds())) return;
+        var eye = sky.cloudCoordinates(level, ticks, args.get(3));
+        args.set(1, sky.cloudView(args.get(1)));
+        args.set(4, eye.x);
+        args.set(5, eye.y);
+        args.set(6, eye.z);
+    }
+
+    @Inject(method = "renderClouds", at = @At(value = "INVOKE",
+            target = "Lcom/mojang/blaze3d/vertex/VertexBuffer;drawWithShader(Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lnet/minecraft/client/renderer/ShaderInstance;)V"))
+    private void bindEarthClouds(CallbackInfo ci) {
+        if (level.effects() instanceof PlanetSky sky && sky.localClouds()) sky.bindClouds();
+    }
 
     @ModifyArg(method = "renderSky", index = 0, at = @At(value = "INVOKE",
             target = "Lcom/mojang/blaze3d/vertex/PoseStack;mulPose(Lorg/joml/Matrix4f;)V"))

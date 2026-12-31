@@ -14,27 +14,26 @@ import static lvjia.nadir.universe.Celestial.*;
  * zonal wind. The terrain preset stretches cloud heights to clear the relief. */
 public record CloudLayer(int row, double blocks, double km, int periodTicks, float opacity) {
     private static final Map<Celestial, List<CloudLayer>> LAYERS = Map.of(
-            EARTH, List.of(new CloudLayer(0, 12, 6, 32000, .8f),
-                    new CloudLayer(1, 17, 13, 17000, .44f)),
-            VENUS, List.of(new CloudLayer(2, 2, 55, -96000, .94f),
-                    new CloudLayer(9, 3.5, 70, -70000, .5f)),
-            MARS, List.of(new CloudLayer(3, 1.4, 25, 28000, .56f)),
-            TITAN, List.of(new CloudLayer(4, 1.5, 60, 50000, .84f),
-                    new CloudLayer(9, 3, 135, 28000, .33f)),
-            JUPITER, giant(JUPITER, 5, 42000, 35, .42f),
-            SATURN, giant(SATURN, 6, 31000, 75, .28f),
-            URANUS, giant(URANUS, 7, -55000, 36, .16f),
-            NEPTUNE, giant(NEPTUNE, 8, 24000, 25, .65f)
+            EARTH, List.of(new CloudLayer(-1, EarthClouds.HEIGHT, 10, EarthClouds.PERIOD, .8f)),
+            VENUS, List.of(new CloudLayer(0, 2, 55, -96000, .94f),
+                    new CloudLayer(7, 3.5, 70, -70000, .5f)),
+            MARS, List.of(new CloudLayer(1, 1.4, 25, 28000, .56f)),
+            TITAN, List.of(new CloudLayer(2, 1.5, 60, 50000, .84f),
+                    new CloudLayer(7, 3, 135, 28000, .33f)),
+            JUPITER, giant(JUPITER, 3, 42000, 35, .42f),
+            SATURN, giant(SATURN, 4, 31000, 75, .28f),
+            URANUS, giant(URANUS, 5, -55000, 36, .16f),
+            NEPTUNE, giant(NEPTUNE, 6, 24000, 25, .65f)
     );
 
     private static List<CloudLayer> giant(Celestial body, int row, int period, double scale, float wisps) {
-        int sulfides = body == JUPITER || body == SATURN ? 10 : 11;
+        int sulfides = body == JUPITER || body == SATURN ? 8 : 9;
         double waterDepth = Atmosphere.cloudDepth(body, Atmosphere.Layer.WATER_CLOUD);
         double sulfideDepth = Atmosphere.cloudDepth(body, Atmosphere.Layer.SULFIDE_CLOUD);
-        return List.of(new CloudLayer(12, -waterDepth, -2 * scale, period * 2, 1),
+        return List.of(new CloudLayer(10, -waterDepth, -2 * scale, period * 2, 1),
                 new CloudLayer(sulfides, -sulfideDepth, -scale, -period, 1),
                 new CloudLayer(row, 0, 0, period, 1),
-                new CloudLayer(9, 2.4, scale, period / 3, wisps));
+                new CloudLayer(7, 2.4, scale, period / 3, wisps));
     }
 
     public static List<CloudLayer> of(Celestial body) {
@@ -46,7 +45,7 @@ public record CloudLayer(int row, double blocks, double km, int periodTicks, flo
     }
 
     /** A snapshot is also used by the camera worker, which never reads live time. */
-    public record View(int row, double radius, float phase, float opacity, int faces) {}
+    public record View(int row, double radius, float phase, float opacity, int faces, EarthClouds earth) {}
 
     public static List<View> visible(Celestial body, boolean terrain, Vector3d eye, double tick) {
         var layers = of(body);
@@ -69,7 +68,7 @@ public record CloudLayer(int row, double blocks, double km, int periodTicks, flo
             }
             int faces = altitude > 0 ? facing(eye, radius) : 0x3f;
             float phase = (float) ((tick % layer.periodTicks) / layer.periodTicks);
-            var view = new View(layer.row, radius, phase, alpha, faces);
+            var view = new View(layer.row, radius, phase, alpha, faces, body == EARTH ? EarthClouds.snapshot() : null);
             if (altitude > 0) result.addFirst(view);
             else result.add(view);
             if (alpha == 1) break;

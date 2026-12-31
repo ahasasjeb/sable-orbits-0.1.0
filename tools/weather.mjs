@@ -52,7 +52,7 @@ function vortex(u, v, x, y, width, height, strength) {
 }
 
 function weather(row, u, v) {
-    if (row === 13) {
+    if (row === 11) {
         // Small-scale turbulence for flights through a cloud. Both
         // directions wrap, so it can also advect with the wind.
         const curl = field(u, v, 9, 5);
@@ -64,12 +64,8 @@ function weather(row, u, v) {
     const lat = (.5 - v) * PI;
     const polar = smooth(clamp(2 * cos(lat)));
     let storm = 10;
-    if (row === 0 || row === 1) {
-        [u, v] = vortex(u, v, .29, .29, .058, .09, 4.8);
-        [u, v] = vortex(u, v, .73, .69, .065, .104, -4);
-    }
-    if (row === 5) [u, v, storm] = vortex(u, v, .54, .62, .048, .052, 5.5);
-    if (row === 8) [u, v, storm] = vortex(u, v, .36, .61, .048, .043, -4);
+    if (row === 3) [u, v, storm] = vortex(u, v, .54, .62, .048, .052, 5.5);
+    if (row === 6) [u, v, storm] = vortex(u, v, .36, .61, .048, .043, -4);
     // At the poles all longitudes converge. Fade into a planar field on
     // each cap instead of stretching a full row around a single texel.
     const x = .5 + .5 * cos(lat) * cos(tau * u);
@@ -82,25 +78,17 @@ function weather(row, u, v) {
     const turbulence = .6 * eddies + .4 * fine;
     let rgb, alpha = 1;
     switch (row) {
-        case 0: // Frontal cloud systems with clear gaps and equatorial convection.
-            alpha = smooth(clamp(.21 + 1.45 * swirl + turbulence + .42 * streak + .1 * cos(lat * 9)));
-            rgb = mix([156,181,207], [255,253,250], alpha + .26 * fine);
-            break;
-        case 1:
-            rgb = [231,244,255];
-            alpha = clamp(.1 + 1.3 * streak + .4 * eddies);
-            break;
-        case 2:
+        case 0:
             rgb = mix([185,119,61], [255,249,198], .68 + .17 * sin(13*belt + 4*swirl) + .48 * turbulence);
             break;
-        case 3:
+        case 1:
             rgb = mix([231,153,102], [254,231,214], abs(lat));
             alpha = clamp(-.2 + 1.6 * swirl + .5 * eddies + .36 * abs(lat));
             break;
-        case 4:
+        case 2:
             rgb = mix([154,82,33], [255,191,93], .69 + .23*cos(3*belt) + .26 * swirl + .12 * streak);
             break;
-        case 5: {
+        case 3: {
             const band = .53 + .29*cos(19*belt) + .14*sin(39*belt) + .08*cos(62*belt);
             rgb = mix([135,64,41], [255,235,196], band + .28 * streak + .25 * turbulence);
             const r = storm + .13 * eddies + .055 * fine;
@@ -109,7 +97,7 @@ function weather(row, u, v) {
             rgb = mix(rgb, spot, smooth(clamp((1.04 - r)*8)));
             break;
         }
-        case 6: {
+        case 4: {
             const band = .7 + .12*cos(11*belt) + .09*cos(29*belt) + .07*sin(51*belt);
             rgb = mix([137,96,52], [255,238,183], band + .22*streak + .1*turbulence - .28*abs(lat));
             const hexagon = v * (1 + .065 * cos(6 * tau * u)) + .006 * eddies;
@@ -117,26 +105,26 @@ function weather(row, u, v) {
             rgb = mix(rgb, [52,69,76], clamp((.025 - v)*80));
             break;
         }
-        case 7:
+        case 5:
             rgb = mix([80,169,187], [207,244,232], .33 + .04*sin(belt*20) + .08*streak + .08*turbulence
                 + .46*smooth(clamp((abs(belt)-.65)*1.6)));
             break;
-        case 8:
+        case 6:
             rgb = mix([35,76,168], [85,169,219], .54 + .16*sin(belt*16) + .44*streak + .21*turbulence);
             rgb = mix(rgb, [23,57,119], clamp((1 - storm + .17*eddies)*3));
             rgb = mix(rgb, [206,239,255], clamp((streak + .35*turbulence - .46)*4));
             break;
-        case 9: // High, wind-sheared condensates above the main deck.
+        case 7: // High, wind-sheared condensates above the main deck.
             rgb = [255,251,232];
             alpha = clamp((streak + .36*turbulence - .12)*1.8);
             break;
-        case 10: // Sulfide deck of Jupiter and Saturn.
+        case 8: // Sulfide deck of Jupiter and Saturn.
             rgb = mix([102,56,51], [236,166,98], .53 + .35*streak + .44*turbulence + .18*sin(15*belt));
             break;
-        case 11: // Sulfides below methane clouds on the ice giants.
+        case 9: // Sulfides below methane clouds on the ice giants.
             rgb = mix([27,51,94], [104,169,184], .45 + .45*swirl + .35*turbulence + .33*streak);
             break;
-        case 12: // Deep water clouds.
+        case 10: // Deep water clouds.
             rgb = mix([39,49,66], [189,196,208], .49 + .39*swirl + .6*turbulence);
             break;
     }
@@ -157,7 +145,13 @@ function bake(path, width, height, sample) {
     assert.equal(encoded.exitCode, 0);
 }
 
-const rows = 14;
+// Dedicated servers have no client assets. Use the same grid and cloud
+// renderer with a shared, periodic mask when connected over the network.
+bake("space/earth_clouds", 256, 256, (u, v) => {
+    const density = field(u, v, 40, 34) + .25 * noise(u, v, 144, 112);
+    return [255, 255, 255, density > .18 ? 255 : 0];
+});
+const rows = 12;
 bake("space/weather", 512, 256 * rows, (u, v) => weather(floor(v * rows), u, v * rows % 1));
 mkdirSync("src/main/resources/assets/sable_orbits/textures/block", {recursive: true});
 for (const [name, dark, bright] of [

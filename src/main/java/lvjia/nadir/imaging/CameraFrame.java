@@ -135,9 +135,8 @@ public final class CameraFrame {
             double x = switch (face) { case 1 -> 1; case 2 -> -a; case 3 -> -1; default -> a; };
             double y = switch (face) { case 4 -> 1; case 5 -> -1; default -> -b; };
             double z = switch (face) { case 0 -> 1; case 1 -> -a; case 2 -> -1; case 3 -> a; case 4 -> b; default -> -b; };
-            boolean earth = layer.row() < 2;
-            double lon = Math.atan2(earth ? y : x, z) / Math.TAU + .5 + layer.phase();
-            double lat = Math.acos((earth ? -x : y) / Math.sqrt(1 + a*a + b*b)) / Math.PI;
+            double lon = Math.atan2(x, z) / Math.TAU + .5 + layer.phase();
+            double lat = Math.acos(y / Math.sqrt(1 + a*a + b*b)) / Math.PI;
             int height = width / 2;
             int argb = filtered(lon * width - .5, layer.row() * height + lat * (height - 1));
             int alpha = argb >>> 24;
@@ -618,6 +617,11 @@ public final class CameraFrame {
                         opacity = (argb >>> 24) / 255f;
                         if (opacity == 0) continue;
                         colour = argb & 0xffffff;
+                    } else if (cube.cloud != null && cube.cloud.earth() != null) {
+                        int argb = cube.cloud.earth().sample(index, cube.cloud.phase(), a, b);
+                        opacity *= (argb >>> 24) / 255f;
+                        if (opacity < .1f) continue;
+                        colour = shade(argb, light, false, 0, t, dx, dy);
                     } else if (cube.cloud != null) {
                         double footprint = footprint(t, a, b);
                         double brightness = band == Band.OPTICAL ? background.ambient + background.diffuse * light : 1;
