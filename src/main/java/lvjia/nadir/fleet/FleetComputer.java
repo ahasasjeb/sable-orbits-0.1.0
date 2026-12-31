@@ -17,6 +17,7 @@ import lvjia.nadir.satellite.Proximity;
 import lvjia.nadir.thruster.ThrusterBlock;
 import lvjia.nadir.thruster.ThrusterEntity;
 import lvjia.nadir.universe.Celestial;
+import lvjia.nadir.universe.OrbitalSpace;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -85,7 +86,7 @@ public final class FleetComputer implements ILuaAPI {
         }
 
         BarrelBlockEntity bunker() {
-            var pos = body.getPlot().getCenterBlock().offset(FleetHull.BUNKER);
+            var pos = FleetHull.bunker(body.getPlot().getCenterBlock(), route.size());
             return body.getLevel().getBlockEntity(pos) instanceof BarrelBlockEntity barrel ? barrel : null;
         }
     }
@@ -135,13 +136,14 @@ public final class FleetComputer implements ILuaAPI {
         var escape = NO_ESCAPE;
         if (args.optBoolean(0, route.avoids())) {
             if (sweep == null) sweep = new Proximity();
-            sweep.reset(center, motion, a.route.size().halfLength + 3);
+            var radius = HullEnvelope.radius(a.body.getPlot().getBoundingBox(),
+                    a.body.getMassTracker().getCenterOfMass(), a.route.size().halfLength + 3);
+            sweep.reset(center, motion, radius);
+            var targetOffset = new Vector3d();
             for (var other : container.getAllSubLevels()) {
                 if (other == a.body || other.isRemoved() || (other == primary && mode.equals("impact"))) continue;
-                // Check the hull, not just its centre. A large build can extend inside the scan.
-                var local = a.body.logicalPose().position();
-                if (!other.boundingBox().intersects(local.x - 160, local.y - 160, local.z - 160,
-                        local.x + 160, local.y + 160, local.z + 160)) continue;
+                OrbitalSpace.global(other, targetOffset.zero());
+                if (!HullEnvelope.withinScan(other.boundingBox(), center, targetOffset, radius)) continue;
                 var contact = solar.contact(container, other.getUniqueId());
                 if (contact != null) sweep.check(contact.id(), contact.center(), contact.velocity(), contact.radius());
             }

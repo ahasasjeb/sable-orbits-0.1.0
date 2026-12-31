@@ -90,6 +90,11 @@ record FleetRoute(int number, Size size, Celestial primary, double radius, doubl
         }
     }
 
+    FleetRoute withRadius(double value) {
+        return radius == value ? this : new FleetRoute(number, size, primary, value, speed, phase, tilt,
+                avoids, livery, mission, second, direction, weave, dwell, formation, lateral, trailing);
+    }
+
     double angle(long tick) {
         return angle(tick, speed);
     }
@@ -104,7 +109,7 @@ record FleetRoute(int number, Size size, Celestial primary, double radius, doubl
 
     // Powered patrols keep the crew's chosen cruise speed. Formation members
     // share one mean anomaly and one ellipse, with a rotating offset grid.
-    private double eccentricity() {
+    double eccentricity() {
         return formation == 0 ? .02 + .01 * (number % 6) : .04;
     }
 

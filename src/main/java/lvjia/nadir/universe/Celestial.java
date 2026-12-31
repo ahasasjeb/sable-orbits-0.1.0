@@ -240,6 +240,9 @@ public enum Celestial {
     public double gmKm3s2() { return gm; }
     public double diameter() { return 2 * radiusKm / OrbitMath.KM_PER_BLOCK; }
     public double semiMajorAxisKm() { return orbit == null ? 0 : orbit.axis() * OrbitMath.KM_PER_BLOCK; }
+    /** Axis in blocks of the actual planetary-preset trajectory, including close-moon clearance. */
+    public double planetaryAxis() { return orbit == null ? 0 : physicalOrbit().axis(); }
+
     public double eccentricity() { return orbit == null ? 0 : orbit.eccentricity(); }
     public double inclinationDegrees() { return orbit == null ? 0 : Math.toDegrees(orbit.inclination()); }
     public double rotationDays() { return spin == null ? 0 : spin.period(); }
