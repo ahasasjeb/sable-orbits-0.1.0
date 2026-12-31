@@ -1,0 +1,36 @@
+// Dedicated server only. The validation craft and fixtures never ship in the mod JAR.
+allprojects {
+    layout.buildDirectory = 'build/jupiter-test'
+    afterEvaluate {
+        if (!project.hasProperty('cc')) throw new GradleException('Jupiter test needs -Pcc')
+        sourceSets.main.java.srcDir 'tools/jupiter-test/java'
+        def game = layout.buildDirectory.dir("world-" + UUID.randomUUID())
+        neoForge.runs.server.gameDirectory.set(game)
+        neoForge.runs.server.jvmArgument '-Xmx3G'
+        neoForge.runs.server.systemProperty 'nadir.testLegacyCoast', project.hasProperty('legacyCoast').toString()
+        neoForge.runs.server.jvmArgument '-XX:ActiveProcessorCount=4'
+        def cleanWorld = tasks.register('cleanJupiterTestWorld', Delete) { delete game }
+        tasks.named('runServer').configure {
+            doFirst {
+                def dir = game.get().asFile
+                new File(dir, 'config').mkdirs()
+                new File(dir, 'config/fml.toml').text = 'versionCheck=false\nmaxThreads=4\n'
+                new File(dir, 'server.properties').text = """level-type=sable_orbits:planetary
+level-seed=12619
+server-ip=127.0.0.1
+server-port=0
+view-distance=3
+simulation-distance=3
+max-tick-time=180000
+sync-chunk-writes=false
+"""
+            }
+            doLast {
+                if (!new File(game.get().asFile, 'logs/latest.log').text.contains('JUPITER_FLYBYS_COMPLETE')) {
+                    throw new GradleException('Jupiter flyby verification did not complete')
+                }
+            }
+            finalizedBy cleanWorld
+        }
+    }
+}

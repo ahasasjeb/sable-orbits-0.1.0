@@ -124,10 +124,11 @@ public final class OrbitComputers implements ILuaAPI {
     public final Map<String, Object> power() throws LuaException {
         var f = access().flight;
         var power = f.power;
-        return Map.of("charge", power.charge, "capacity", PowerBus.CAPACITY,
-                "percent", 100 * power.charge / PowerBus.CAPACITY, "generated", power.generated,
-                "draw", power.draw, "panels", power.panels, "eclipse", power.eclipse, "flux", f.solarFlux,
-                "manufactured", f.owner != null, "consumed", power.consumed);
+        return Map.ofEntries(Map.entry("charge", power.charge), Map.entry("capacity", PowerBus.CAPACITY),
+                Map.entry("percent", 100 * power.charge / PowerBus.CAPACITY), Map.entry("generated", power.generated),
+                Map.entry("draw", power.draw), Map.entry("panels", power.panels), Map.entry("eclipse", power.eclipse),
+                Map.entry("flux", f.solarFlux), Map.entry("manufactured", f.owner != null),
+                Map.entry("consumed", power.consumed), Map.entry("propulsionConsumed", power.propulsionConsumed));
     }
 
     @LuaFunction(mainThread = true)
@@ -183,6 +184,8 @@ public final class OrbitComputers implements ILuaAPI {
         var plan = new java.util.LinkedHashMap<String, Object>();
         plan.put("maxAcceleration", Math.min(16, StationKeeping.MAX_FORCE / mass));
         plan.put("deltaV", flight.power.charge / (PowerBus.JOULES_PER_IMPULSE * mass));
+        if (flight.mission.equals("rendezvous") || flight.mission.equals("waypoint"))
+            plan.put("cruiseSpeed", flight.speed);
         var host = a.solar.contact(a.container, flight.target);
         if (host == null || host.type().equals("ship") || host.type().equals("satellite")) return plan;
         double rate = StationKeeping.rate(Celestial.byId(host.type()), host.mass(), mass, flight.radius);
@@ -367,11 +370,24 @@ public final class OrbitComputers implements ILuaAPI {
         return v;
     }
 
+    private static double defaultCruise(SolarSystem.Contact self, Vector3d end, Vector3d endVelocity, double clearance) {
+        var leg = end.sub(self.center(), new Vector3d());
+        double range = leg.length();
+        double along = leg.dot(self.velocity()) - (endVelocity == null ? 0 : leg.dot(endVelocity));
+        return Guidance.economyCruise(self.mass(), Math.max(0, range - clearance), range > 0 ? along / range : 0);
+    }
+
     @LuaFunction(mainThread = true)
     public final void fly(IArguments args) throws LuaException {
         var a = manualControl();
         var f = a.flight;
         String mode = args.getString(0);
+        if (mode.equals("freefall")) {
+            // Cutting propulsion requires neither battery charge nor a valid target.
+            f.enterFreefall();
+            return;
+        }
+        var self = a.self();
         if (mode.equals("orbit") && f.target == null) throw new LuaException("Call setOrbit first");
         Vector3d command = null;
         double duration = 0;
@@ -380,13 +396,14 @@ public final class OrbitComputers implements ILuaAPI {
         switch (mode) {
             case "orbit", "coast" -> { }
             case "impact", "rendezvous" -> {
-                destination = a.other(args.getString(1)).id();
-                speed = args.optFiniteDouble(2, 12);
+                var other = a.other(args.getString(1));
+                destination = other.id();
+                speed = args.optFiniteDouble(2, mode.equals("rendezvous") ? defaultCruise(self, other.center(),
+                        other.velocity(), self.radius() + other.radius() + 2) : 12);
             }
             case "waypoint" -> {
-                speed = args.optFiniteDouble(4, 12);
-                if (speed <= 0 || speed > 48) throw new LuaException("Expected speed in (0,48]");
                 command = vector(args, 1, 30000000);
+                speed = args.optFiniteDouble(4, defaultCruise(self, command, null, 0));
             }
             case "velocity" -> command = vector(args, 1, 48);
             case "hold" -> {
@@ -402,14 +419,15 @@ public final class OrbitComputers implements ILuaAPI {
             }
             default -> throw new LuaException("Unknown flight mode");
         }
-        if (destination != null && (speed <= 0 || speed > 48)) throw new LuaException("Expected speed in (0,48]");
+        if ((destination != null || mode.equals("waypoint")) && (speed <= 0 || speed > 48))
+            throw new LuaException("Expected speed in (0,48]");
         charge(f, 3);
         if (command != null) f.command.set(command);
         f.burnSeconds = duration;
         f.speed = speed;
         f.destination = destination;
         f.mission = mode;
-        f.decide(a.solar, a.container, a.solar.contact(a.container, f.craft));
+        f.decide(a.solar, a.container, self);
     }
 
     @LuaFunction(mainThread = true)

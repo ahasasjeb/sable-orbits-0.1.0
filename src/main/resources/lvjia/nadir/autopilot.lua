@@ -2,6 +2,9 @@
 -- the mass-limited flight controller, attitude servos and the camera.
 -- Only this bundled program runs here. Player scripts live in CC's sandbox.
 local mission, avoid, attitude, clearance, eta, available, distance, speed, acceleration = ...
+-- A deliberate unpowered arc: keep the pilot's preferences for the NEXT mode,
+-- but neither the proximity sweep nor the attitude servos may fire in this one.
+if mission == "freefall" then return mission, 0, 0, 0, false end
 if not available then mission = "orbit" end
 local throttle, steer = 0, 0
 if mission == "impact" then

@@ -1,6 +1,7 @@
 package lvjia.nadir.satellite;
 
 import org.joml.Vector3d;
+import net.minecraft.nbt.CompoundTag;
 import org.junit.jupiter.api.Test;
 import org.squiddev.cobalt.LuaState;
 import org.squiddev.cobalt.LuaThread;
@@ -17,6 +18,56 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FlightComputerTest {
+    @Test
+    void savesOnlyAnExplicitPropulsionCutoffNotAnArmedCommand() {
+        var legacy = new CompoundTag();
+        var id = UUID.randomUUID();
+        legacy.putUUID("target", id);
+        legacy.putDouble("axis", 137);
+        var flight = Satellite.load(legacy, null);
+        assertEquals("orbit", flight.mode());
+        flight.enterFreefall();
+        assertTrue(flight.isDirty());
+        assertEquals("freefall", flight.mode());
+        var tag = flight.save(new CompoundTag(), null);
+        assertTrue(tag.getBoolean("freefall"));
+        var restored = Satellite.load(tag, null);
+        assertEquals("freefall", restored.mode());
+        assertEquals(id, restored.target());
+        assertEquals(137, restored.radius());
+        assertEquals(0, restored.jets());
+        // A player-built craft also disarms on load or a lost CC heartbeat.
+        restored.disarm();
+        assertEquals("freefall", restored.mode());
+        assertFalse(restored.avoid);
+        restored.resume();
+        assertFalse(restored.save(tag, null).contains("freefall"));
+        assertEquals("orbit", Satellite.load(tag, null).mode());
+        restored.mission = "waypoint";
+        restored.disarm();
+        assertEquals("coast", restored.mode());
+    }
+
+    @Test
+    void freefallLeavesGravityAloneEvenWhenCoastingWouldSteer() {
+        var guidance = new Guidance();
+        var coast = guidance.update("coast", true, "level", -2, 0.2, true, 0, 0, 16);
+        assertTrue(coast.steer() > 0 && coast.damping() > 0);
+        var free = guidance.update("freefall", true, "level", -2, 0.2, true, 0, 0, 16);
+        assertEquals(new Guidance.Order("freefall", 0, 0, 0, false), free);
+        assertEquals(coast, guidance.update("coast", true, "level", -2, 0.2, true, 0, 0, 16));
+    }
+
+    @Test
+    void unqualifiedCruiseBalancesImpulseAndHotelLoadOnlyAtDeparture() {
+        assertEquals(3, Guidance.economyCruise(12, 50, -8));
+        assertEquals(Math.sqrt(62.5), Guidance.economyCruise(12, 600, 0), 1e-12);
+        assertEquals(Math.sqrt(62.5) / 2, Guidance.economyCruise(48, 600, 0), 1e-12);
+        assertEquals(10, Guidance.economyCruise(12, 600, 10));
+        assertEquals(12, Guidance.economyCruise(12, 1440, 0));
+        assertEquals(12, Guidance.economyCruise(12, 700_000, 0));
+    }
+
     @Test
     void bundledLuaControlsArbitration() {
         var guidance = new Guidance();
