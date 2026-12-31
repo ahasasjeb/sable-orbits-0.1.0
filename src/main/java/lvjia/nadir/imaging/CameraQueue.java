@@ -157,12 +157,16 @@ final class CameraQueue implements AutoCloseable {
             }
         }
         int bytes = photo == null ? 0 : photo.png().length;
+        var scope = job.frame.telescope;
         return Map.ofEntries(Map.entry("id", id), Map.entry("tick", job.tick), Map.entry("width", job.frame.width),
                 Map.entry("height", job.frame.height), Map.entry("fov", job.frame.fov), Map.entry("band", job.band()),
                 Map.entry("stage", photo != null ? "ready" : position == 0 ? "rendering" : "queued"),
                 Map.entry("queuePosition", position), Map.entry("progress", photo == null ? job.frame.progress : 100),
                 Map.entry("bytes", bytes), Map.entry("chunks", (bytes + CHUNK - 1) / CHUNK),
                 Map.entry("preview", photo == null ? List.of() : photo.preview()),
+                Map.entry("sunSensor", job.frame.sunSensor),
+                Map.entry("telescope", scope == null ? Map.of() : Map.of("target", scope.target(),
+                        "distance", scope.distance(), "pixels", photo == null ? 0 : photo.targetPixels())),
                 Map.entry("horizontalFov", job.frame.fov), Map.entry("eye", job.frame.eye()),
                 Map.entry("forward", job.frame.forward()), Map.entry("up", job.frame.up()), Map.entry("right", job.frame.right()));
     }

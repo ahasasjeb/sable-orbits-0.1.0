@@ -3,7 +3,6 @@ package lvjia.nadir.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import lvjia.nadir.network.SystemSnapshot.Entry;
 import lvjia.nadir.universe.Celestial;
-import lvjia.nadir.universe.OrbitMath;
 import lvjia.nadir.world.Atmosphere;
 import lvjia.nadir.world.PlanetAtlas;
 import lvjia.nadir.world.PlanetDaylight;
@@ -27,8 +26,6 @@ import java.util.List;
 public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
     private static final Vec3 VACUUM_FOG = new Vec3(0.008, 0.012, 0.03);
     private final Quaternionf zenith = new Quaternionf();
-    private final Vector3d cloudEye = new Vector3d();
-    private final Matrix4f starView = new Matrix4f();
     private final Vector3d light = new Vector3d();
     private List<Entry> bodies = List.of();
     private Entry nearest;
@@ -46,14 +43,9 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
     public float opacity() { return (float) air.opacity(); }
     public float daylight() { return daylight; }
     public float transmission() { return transmission; }
-    public Matrix4f starView() { return starView; }
 
     public Matrix4f skyView(Matrix4f view) {
         return active() && opacity() > 0 ? new Matrix4f(view).rotate(zenith) : view;
-    }
-
-    public double cloudCoordinate(int axis, double original) {
-        return clouds() > 0 ? cloudEye.get(axis) : original;
     }
 
     float galaxyVisibility() {
@@ -111,17 +103,15 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
         if (local != null && local.planet().id().equals(nearest.id())) {
             height = local.altitude();
         }
-        // Give the playable Earth room for hills and a vanilla cloud layer.
-        double km = height * (nearest.type() == Celestial.EARTH ? 55 : Celestial.TERRAIN_KM);
-        air = Atmosphere.atAltitude(nearest.type(), km);
+        // Stretch the optical height to clear Earth's procedural hills.
+        air = nearest.type() == Celestial.EARTH ? Atmosphere.atAltitude(Celestial.EARTH, height * 55)
+                : Atmosphere.terrain(nearest.type(), height);
         light.set(sun.center()).sub(eye.x, eye.y, eye.z);
         nearest.rotation().transformInverse(offset.set(eye.x, eye.y, eye.z).sub(nearest.center()));
-        var up = local != null ? local.worldUp() : nearest.rotation().transform(PlanetAtlas.up(offset));
+        var up = local != null && local.planet().id().equals(nearest.id())
+                ? local.worldUp() : nearest.rotation().transform(PlanetAtlas.up(offset));
         zenith.rotationTo(0, 1, 0, (float) up.x, (float) up.y, (float) up.z);
         zenith.transformInverse(light);
-        cloudEye.set(eye.x, eye.y, eye.z).sub(nearest.center());
-        zenith.transformInverse(cloudEye);
-        cloudEye.y = getCloudHeight() - 20 + height;
         solarTime = nearest == sun ? 0 : timeOfDay(light);
         exposure = (float) PlanetDaylight.exposure(light.lengthSquared());
         daylight = Math.clamp(0.5f + 2 * (float) Math.cos(solarTime * Math.TAU), 0, 1);
@@ -157,7 +147,7 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
 
     @Override
     public float[] getSunriseColor(float time, float partial) {
-        if (active() && (orbit() || opacity() == 0)) return null;
+        if (orbit()) return null;
         float[] glow = super.getSunriseColor(time, partial);
         if (glow != null && active()) {
             glow[3] *= opacity() * transmission;
@@ -170,30 +160,18 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
         return glow;
     }
 
-    @Override
-    public boolean renderSky(ClientLevel level, int ticks, float partial, Matrix4f view, Camera camera,
-                             Matrix4f projection, boolean foggy, Runnable setupFog) {
-        starView.set(view);
-        // Vanilla still provides sky gradients, star masks, weather and blindness.
-        return false;
-    }
-
-    public void draw(ClientLevel level, float partial, Camera camera, Matrix4f projection) {
+    public void draw(ClientLevel level, float partial, Camera camera, Matrix4f view, Matrix4f projection) {
         Quaternionf billboard = camera.rotation();
-        float visibility = transmission;
-        if (nearest.type() == Celestial.EARTH) visibility *= 1 - level.getRainLevel(partial) * opacity();
+        float weather = active() && nearest.type() == Celestial.EARTH ? 1 - level.getRainLevel(partial) * opacity() : 1;
+        float stars = active() ? Mth.lerp(opacity(), transmission, level.getStarBrightness(partial) * 2) : 0;
         Vec3 eye = SpaceRenderer.orbitalEye(level, camera.getPosition());
-        SpaceRenderer.drawSky(level, starView, projection, eye, billboard, bodies, visibility);
-    }
-
-    public float clouds() {
-        return active() && nearest.type() == Celestial.EARTH ? opacity() : 0;
+        SpaceRenderer.drawSky(level, view, projection, eye, billboard, bodies, transmission * weather, stars * weather, partial);
     }
 
     @Override
     public boolean renderClouds(ClientLevel level, int ticks, float partial, PoseStack stack, double x, double y,
                                 double z, Matrix4f view, Matrix4f projection) {
-        return active() && clouds() < 0.01f;
+        return true;
     }
 
     @Override

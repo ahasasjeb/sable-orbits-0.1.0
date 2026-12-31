@@ -47,7 +47,8 @@ final class ComputerTest {
                 assert(orbit.telemetry().mass > 12, "mass")
                 local earth = orbit.inspect("earth")
                 assert(earth.distance > 0 and orbit.inspect(earth.id).type == "earth")
-                assert(earth.surface.width == 2048 and earth.surface.kmPerBlock > 6
+                assert(earth.surface.kmPerBlock == 1000
+                    and math.abs(earth.surface.width * earth.surface.kmPerBlock - earth.diameterKm) < 1e-6
                     and earth.surface.altitudeKm > 0 and earth.surface.pressureBar >= 0, "planetary surface")
                 assert(earth.j2000.eccentricity > 0 and earth.j2000.axisKm > 1.49e8, "elliptic orbit")
                 assert(not pcall(orbit.inspect,"missing") and not pcall(satcom.open,-1), "invalid input")

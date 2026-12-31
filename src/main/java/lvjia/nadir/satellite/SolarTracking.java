@@ -1,12 +1,13 @@
 package lvjia.nadir.satellite;
 
+import lvjia.nadir.universe.Celestial;
 import org.joml.Quaterniond;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 
-/** Both panel hinges sit slightly below the core's block center. */
+/** The fixed X shaft and the turning Z pin meet at (8, 6.5, 8) in model pixels. */
 public final class SolarTracking {
-    public static final float HEIGHT = 6.75f / 16;
+    public static final float HEIGHT = 6.5f / 16;
     public static final float OFFSET = HEIGHT - 0.5f;
     static final Angles FLAT = new Angles(0, 0);
     static final Panels REST = new Panels(FLAT, FLAT);
@@ -31,6 +32,10 @@ public final class SolarTracking {
     }
 
     private SolarTracking() {}
+
+    public static double irradiance(double distanceSquared) {
+        return Celestial.AU * Celestial.AU / Math.max(1, distanceSquared);
+    }
 
     // Resolve the Sun in the craft frame first. The local +Y face is the collector.
     public static Quaternionf orientation(Vector3d sun, Vector3d core, Quaternionf craft, int wing) {

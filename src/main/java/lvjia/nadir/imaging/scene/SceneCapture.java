@@ -10,6 +10,8 @@ import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.Fragments;
 import lvjia.nadir.universe.OrbitalSpace;
 import lvjia.nadir.universe.SolarSystem;
+import lvjia.nadir.world.Atmosphere;
+import lvjia.nadir.world.CloudLayer;
 import lvjia.nadir.world.PlanetaryWorld;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -104,7 +106,7 @@ public final class SceneCapture {
             worldPose.position.y = OrbitalSpace.offset(level, eye.y);
         }
         boolean planetary = PlanetaryWorld.isSurface(level);
-        var parent = new FrozenVolume(worldPose, level.getMinBuildHeight(), level.getHeight(), null, null, null);
+        var parent = new FrozenVolume(worldPose, level.getMinBuildHeight(), level.getHeight(), null, null, null, false);
         // getChunks() only exposes the current visible holder map. Never invoke getChunk(), add
         // tickets, join a chunk future, or render Sable's storage coordinates as real-space blocks.
         var holders = ((CameraChunkAccess) level.getChunkSource().chunkMap).sableOrbits$cameraChunks();
@@ -136,12 +138,26 @@ public final class SceneCapture {
                 }
                 continue;
             }
-            if (!planetary && type != null && type.side > 0) {
+            if (type != null && type.side > 0) {
                 var center = Celestial.center(body, body.logicalPose());
-                var half = pose.half(type.side * .5, type.side * .5, type.side * .5);
-                if (view.visible(center, half.length())) {
-                    budget.add(384);
-                    fixed.add(new CameraFrame.Cube(center, pose.rotation, half, type.textureIndex(), 0, type == Celestial.SUN));
+                double side = planetary ? type.width() : type.side;
+                double optical = type.opticalWidth(side, eye.distance(center));
+                if ((!planetary || optical > side) && !Atmosphere.giant(type)) {
+                    var half = pose.half(optical * .5, optical * .5, optical * .5);
+                    if (view.visible(center, half.length())) {
+                        budget.add(384);
+                        fixed.add(new CameraFrame.Cube(center, pose.rotation, half, type.textureIndex(), 0, type == Celestial.SUN));
+                    }
+                    if (planetary) continue;
+                }
+                if (!CloudLayer.of(type).isEmpty()) {
+                    var localEye = pose.rotation.transformInverse(eye.sub(center, new Vector3d())).div(pose.scale);
+                    for (var layer : CloudLayer.visible(type, planetary, localEye, level.getGameTime())) {
+                        var half = pose.half(layer.radius(), layer.radius(), layer.radius());
+                        if (!view.visible(center, half.length())) continue;
+                        budget.add(448);
+                        fixed.add(new CameraFrame.Cube(center, pose.rotation, half, layer));
+                    }
                 }
             }
             var kit = type == Celestial.SATELLITE ? body.getPlot().getCenterBlock() : null;
@@ -155,7 +171,9 @@ public final class SceneCapture {
                 right = panels != null ? panels.wing(1).rotation() : new Quaterniond(SolarTracking.orientation(
                         sunlight, center, new Quaternionf(pose.rotation), 1));
             }
-            var volume = new FrozenVolume(pose, level.getMinBuildHeight(), level.getHeight(), kit, left, right);
+            boolean orbitalEarth = planetary && type == Celestial.EARTH
+                    && eye.distanceSquared(Celestial.center(body, body.logicalPose())) > .75 * type.width() * type.width();
+            var volume = new FrozenVolume(pose, level.getMinBuildHeight(), level.getHeight(), kit, left, right, orbitalEarth);
             for (var holder : body.getPlot().getLoadedChunks()) volume.capture(holder.getChunk(), view, loaded, budget);
             if (!volume.empty()) { budget.add(1024); volumes.add(volume); }
         }
@@ -216,7 +234,7 @@ public final class SceneCapture {
             }
         };
         for (var c : fixed) result.add(c);
-        for (var volume : volumes) volume.mesh(result, band == CameraFrame.Band.INFRARED);
+        for (var volume : volumes) volume.mesh(result, band, view.localEye(volume.pose));
         var materials = new IdentityHashMap<Block,BlockAppearance>();
         for (var rock : rocks) {
             if (Thread.currentThread().isInterrupted()) throw new IllegalStateException("Camera stopped");

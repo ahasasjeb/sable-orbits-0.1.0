@@ -18,7 +18,7 @@ import org.joml.Vector3d;
 /** Only the vertical coordinate needs rebasing at Minecraft build limits. */
 public final class OrbitalSpace {
     public static final double PLANE = 192;
-    private static final double BAND = 512;
+    public static final double BAND = 512;
     private static final double LAB_BAND = 1408;
     private static final String OFFSET = "sable_orbits:orbital_y";
 

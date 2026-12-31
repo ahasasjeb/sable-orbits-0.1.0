@@ -106,7 +106,7 @@ public class Camera {
         requireServerThread(level);
         var container = SubLevelContainer.getContainer(level);
         var solar = container != null && pose.orbital() ? Nadir.system(level, container) : null;
-        return expose(level, solar, container, pose.eye(), pose.rotation(), band, w, h, fov, null);
+        return expose(level, solar, container, pose.eye(), pose.rotation(), band, w, h, fov, null, Map.of(), null);
     }
 
     private static void requireServerThread(ServerLevel level) {
@@ -118,7 +118,8 @@ public class Camera {
     // apply across dimensions, spacecraft, and cameras on the ground.
     protected final int expose(ServerLevel level, SolarSystem solar, ServerSubLevelContainer container,
                                Vector3d eye, Quaterniond rotation, CameraFrame.Band band,
-                               int w, int h, double fov, Vector3d centerTarget) {
+                               int w, int h, double fov, Vector3d centerTarget, Map<String, Object> sunSensor,
+                               Telescope telescope) {
         requireServerThread(level);
         long now = level.getGameTime();
         if (lastTick != Long.MIN_VALUE && now >= lastTick && now - lastTick < 20)
@@ -132,11 +133,13 @@ public class Camera {
         // before freezing geometry, with no need to access the live sky or light.
         var frozenEye = new Vector3d(eye);
         var frozenRotation = new Quaterniond(rotation).normalize();
-        var projection = new CameraFrame(band, w, h, fov, frozenEye, frozenRotation, new Vector3d());
+        var projection = new CameraFrame(band, w, h, fov, frozenEye, frozenRotation, new Vector3d(),
+                CameraFrame.Background.SPACE, sunSensor, telescope);
         if (centerTarget != null && !projection.centered(centerTarget))
             throw new IllegalArgumentException("Camera target not centered");
         var scene = SceneCapture.capture(level, solar, container, frozenEye, frozenRotation, w, h, fov, budget);
-        var exposure = new CameraFrame(band, w, h, fov, frozenEye, frozenRotation, scene.light(), scene.background());
+        var exposure = new CameraFrame(band, w, h, fov, frozenEye, frozenRotation, scene.light(), scene.background(),
+                sunSensor, telescope);
         int id = serial == Integer.MAX_VALUE ? 1 : serial + 1;
         service.submit(album, id, now, exposure, scene.estimatedBytes(), () -> exposure.render(scene.geometry(band)));
         // Only accepted exposures occupy an ID, start a cooldown or incur the caller's power charge.

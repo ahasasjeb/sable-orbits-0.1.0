@@ -175,6 +175,11 @@ public final class SurfaceWalker {
             // voxel seams before the supporting face is resolved.
             else if (player.onGround()) normalSpeed = -1e-6;
             else normalSpeed -= .08 * surface.gravity();
+            if (Atmosphere.giant(surface.planet().type()) && surface.altitude() < 0) {
+                double drag = Atmosphere.terrain(surface.planet().type(), surface.altitude()).drag();
+                normalSpeed *= 1 - .65 * drag;
+                player.resetFallDistance();
+            }
             velocity.fma(Math.max(-3, normalSpeed), oldUp);
         }
         boolean grounded = move(player.level(), position, velocity, oldUp, player.getBbHeight());

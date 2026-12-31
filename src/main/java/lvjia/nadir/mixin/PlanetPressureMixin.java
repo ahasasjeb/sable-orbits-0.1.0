@@ -18,7 +18,7 @@ abstract class PlanetPressureMixin {
     private static void localPressure(Level level, Vector3dc point, CallbackInfoReturnable<Double> result) {
         if (!PlanetaryWorld.isSurface(level)) return;
         var surface = PlanetAtlas.near(level, point.x(), point.y(), point.z());
-        result.setReturnValue(surface == null ? 0 : Atmosphere.atAltitude(surface.planet().type(),
-                surface.altitude() * lvjia.nadir.universe.OrbitMath.KM_PER_BLOCK).pressureBar());
+        result.setReturnValue(surface == null ? 0 : Atmosphere.terrain(surface.planet().type(),
+                surface.altitude()).pressureBar());
     }
 }

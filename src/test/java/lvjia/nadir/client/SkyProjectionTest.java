@@ -37,10 +37,20 @@ class SkyProjectionTest {
     private double image(Celestial type, double distance) {
         var center = new Vector3d(eye.x, eye.y, eye.z - distance);
         var entry = new Entry(UUID.randomUUID(), type, center, new Quaternionf(), 0, type.side);
-        Matrix4f transform = sky.relative(entry, sky.distance(entry), SkyProjection.extent(entry));
+        Matrix4f transform = sky.relative(entry, sky.distance(entry), SkyProjection.extent(entry, distance));
         Vector3f edge = transform.transformPosition(new Vector3f((float) (type.side / 2), 0, 0));
         assertEquals(0.52, 2 * Math.toDegrees(Math.atan2(edge.x, -edge.z)), 0.02);
         return projection.transformProject(edge).z;
+    }
+
+    @Test
+    void terrainSunIsResolvedFromEarthAndMatchesTheBlocksDuringApproach() {
+        var type = Celestial.SUN;
+        var center = new Vector3d(eye.x, eye.y, eye.z - Celestial.AU);
+        var sun = new Entry(UUID.randomUUID(), type, center, new Quaternionf(), 0, type.width());
+        assertEquals(type.side, SkyProjection.width(sun, Celestial.AU), 1e-8);
+        assertTrue(!sky.unresolved(sun, Celestial.AU));
+        assertEquals(type.width(), SkyProjection.width(sun, 245));
     }
 
     @Test

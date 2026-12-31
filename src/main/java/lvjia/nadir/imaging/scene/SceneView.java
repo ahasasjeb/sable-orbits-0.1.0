@@ -42,6 +42,10 @@ final class SceneView {
         planeY = Math.hypot(1, slopeY);
     }
 
+    Vector3d localEye(Pose pose) {
+        return pose.rotation.transformInverse(eye.sub(pose.position, new Vector3d())).div(pose.scale).add(pose.pivot);
+    }
+
     boolean visible(Vector3d center, double radius) {
         var p = inverse.transform(new Vector3d(center).sub(eye));
         double d = -p.z;

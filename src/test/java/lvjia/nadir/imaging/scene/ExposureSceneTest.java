@@ -2,6 +2,7 @@ package lvjia.nadir.imaging.scene;
 
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import lvjia.nadir.imaging.CameraFrame;
+import lvjia.nadir.satellite.SolarTracking;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
@@ -130,6 +131,34 @@ final class ExposureSceneTest {
         assertFalse(alongLens.isEmpty());
         assertEquals(z, alongLens.stream().mapToDouble(c -> c.center().z - c.half().z).min().orElseThrow(), 1e-12);
         assertTrue(CameraHardware.WING.size() > 3, "preserve the individual collectors/busbars");
+    }
+
+    @Test void solarWingLeavesOnePixelAroundTheShaftAsItTurns() {
+        var pivot = new Vector3d(.5, SolarTracking.HEIGHT, .5);
+        assertEquals(1, CameraHardware.MOUNT.size());
+        var shaft = CameraHardware.MOUNT.getFirst();
+        assertTrue(pivot.equals(shaft.center(), 1e-12));
+        var spar = CameraHardware.CORE.stream().filter(p -> p.half().x > .5).findFirst().orElseThrow();
+        assertTrue(pivot.equals(spar.center(), 1e-12));
+        assertEquals(1, spar.half().x + shaft.half().x, 1e-12, "the spar must meet both shafts");
+        assertEquals(spar.half().y, shaft.half().y, 1e-12);
+        assertEquals(spar.half().z, shaft.half().z, 1e-12);
+
+        var pin = CameraHardware.WING.stream().filter(p -> pivot.equals(p.center(), 1e-12))
+                .findFirst().orElseThrow();
+        double halfSlot = CameraHardware.WING.stream().filter(p -> p != pin)
+                .mapToDouble(p -> Math.abs(p.center().z - pivot.z) - p.half().z).min().orElseThrow();
+        assertEquals(halfSlot, pin.half().z, 1e-12, "the pin must reach the panel frames");
+
+        // Project the fixed shaft onto the moving slot normal, including the worst-case diagonal.
+        double diagonal = Math.toDegrees(Math.atan2(shaft.half().y, shaft.half().z));
+        for (double pitch : new double[]{-180, -90, -diagonal, 0, diagonal, 90, 180}) {
+            for (int tilt = -90; tilt <= 90; tilt += 15) {
+                var rotation = new SolarTracking.Angles((float) pitch, tilt).rotation();
+                var normal = rotation.transform(new Vector3d(0, 0, 1)).absolute();
+                assertTrue(halfSlot - normal.dot(shaft.half()) >= 1.0 / 16 - 1e-12);
+            }
+        }
     }
 
     @Test void oversizeExposureIsExplicitlyRejectedBeforeQueueing() {

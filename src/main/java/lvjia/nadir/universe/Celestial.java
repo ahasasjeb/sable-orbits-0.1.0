@@ -184,20 +184,37 @@ public enum Celestial {
         coreMass = gm / OrbitMath.EARTH_GM * OrbitMath.EARTH_MASS;
     }
 
-    /** Planet terrain uses 100 km per block, limited to an odd, centred cube. */
+    /** Leave enough cells for the ice, ocean and rock inside small icy moons. */
     public static final double TERRAIN_KM = 100;
     public int width() {
-        return side == 0 ? 0 : Math.clamp(2 * (int) Math.floor(radiusKm / TERRAIN_KM) + 1, 3, 127);
+        int minimum = this == MIMAS || this == ENCELADUS || this == MIRANDA ? 7 : 3;
+        return side == 0 ? 0 : Math.clamp(2 * (int) Math.floor(radiusKm / TERRAIN_KM) + 1, minimum, 127);
     }
 
-    public boolean shell() {
-        return this == SUN || this == JUPITER || this == SATURN || this == URANUS || this == NEPTUNE;
+    /** The 1-bar diameter still sets the optical size and orbital clearance.
+     * Only the dense central region of a giant carries colliding voxels. */
+    public int solidRadius() {
+        return switch (this) {
+            case JUPITER -> 14;
+            case SATURN -> 18;
+            case URANUS -> 12;
+            case NEPTUNE -> 15;
+            default -> width() / 2;
+        };
+    }
+
+    /** Resolve the photosphere at its astronomical scale beyond the playable Sun. */
+    public double opticalWidth(double width, double distance) {
+        if (this != SUN || width == side) return width;
+        // The apparent angle must still decrease monotonically on departure.
+        double scale = Math.pow(Math.max(1, distance / (4 * width)), .75);
+        return Math.min(side, width * scale);
     }
 
     public double blockMass(boolean core) {
-        int width = width();
+        int width = 2 * solidRadius() + 1;
         int volume = width * width * width;
-        if (shell()) {
+        if (this == SUN) {
             int inside = width - 8;
             // Four strata and three intersecting 3x3 ribs joining the core.
             volume -= inside * inside * inside - (27 * inside - 54);

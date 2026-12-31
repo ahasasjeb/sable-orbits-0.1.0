@@ -225,7 +225,7 @@ public final class Satellite extends SavedData {
         if (sun != null) {
             var star = Celestial.center(sun, sun.logicalPose());
             var core = Celestial.center(body, body.logicalPose());
-            flux = Celestial.AU * Celestial.AU / Math.max(1, star.distanceSquared(core));
+            flux = SolarTracking.irradiance(star.distanceSquared(core));
             for (int i = 1; i <= 2; i++) {
                 if ((hardware & 1 << i) == 0) continue;
                 count++;

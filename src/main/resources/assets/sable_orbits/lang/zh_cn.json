@@ -13,6 +13,7 @@
   "loading.sable_orbits.join": "正在进入世界",
   "generator.sable_orbits.planetary.info": "从地球出发，沿地表绕过棱线，飞出大气层，前往其他天体。",
   "block.sable_orbits.mass_core": "天体质量核心",
+  "block.sable_orbits.solar_plasma": "太阳等离子体",
   "block.sable_orbits.planet_core": "天体核心",
   "generator.sable_orbits.flight_lab": "飞行课（和平）",
   "generator.sable_orbits.flight_lab.info": "需要 CC: Tweaked。创造模式，固定白天，从拍摄地球开始。",

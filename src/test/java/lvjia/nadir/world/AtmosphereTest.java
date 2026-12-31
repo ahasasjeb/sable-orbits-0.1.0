@@ -1,6 +1,7 @@
 package lvjia.nadir.world;
 
 import lvjia.nadir.universe.Celestial;
+import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 import static lvjia.nadir.universe.Celestial.*;
@@ -8,6 +9,53 @@ import static lvjia.nadir.world.Atmosphere.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class AtmosphereTest {
+    @Test
+    void giantDescentCrossesTheCloudsAndDeepEnvelopeBeforeColliding() {
+        for (var body : new Celestial[]{JUPITER, SATURN, URANUS, NEPTUNE}) {
+            var layers = java.util.EnumSet.noneOf(Layer.class);
+            double pressure = 0;
+            for (int depth = 0; depth <= body.width() / 2 - body.solidRadius(); depth++) {
+                var air = terrain(body, -depth);
+                assertTrue(air.pressureBar() > pressure, body.id());
+                pressure = air.pressureBar();
+                layers.add(air.layer());
+            }
+            assertTrue(layers.contains(Layer.SULFIDE_CLOUD));
+            assertTrue(layers.contains(Layer.WATER_CLOUD));
+            assertTrue(layers.contains(body == JUPITER || body == SATURN
+                    ? Layer.METALLIC_HYDROGEN : Layer.HOT_ICE_MIXTURE));
+            assertTrue(layers.contains(body == JUPITER ? Layer.DILUTE_CORE : Layer.CORE));
+        }
+    }
+
+    @Test
+    void cloudsFollowTheObserverAcrossTheShellAndHaveIndependentWind() {
+        for (var body : Celestial.values()) {
+            for (boolean terrain : new boolean[]{false, true}) {
+                var outside = new Vector3d(900, 0, 900);
+                var layers = CloudLayer.visible(body, terrain, outside, 1000);
+                if (body == MOON || body == SUN || body == MERCURY) assertTrue(layers.isEmpty());
+                if (layers.isEmpty()) continue;
+                assertTrue(Atmosphere.hazeHeight(body, terrain) > 0);
+                for (var layer : layers) {
+                    assertEquals(3, layer.faces());
+                    assertTrue(layer.radius() > 0 && layer.opacity() > 0);
+                }
+                if (giant(body)) {
+                    assertEquals(1, layers.getFirst().opacity());
+                    assertEquals((terrain ? body.width() : body.side) * .5, layers.getFirst().radius());
+                }
+            }
+        }
+        var above = CloudLayer.visible(EARTH, true, new Vector3d(0, 90, 0), 250);
+        assertEquals(2, above.size());
+        assertNotEquals(above.getFirst().phase(), above.getLast().phase());
+        assertEquals(16, above.getFirst().faces());
+        var ground = CloudLayer.visible(EARTH, true, new Vector3d(0, 64, 0), 250);
+        assertEquals(63, ground.getFirst().faces());
+        assertEquals(above.getLast().radius(), ground.getFirst().radius());
+    }
+
     @Test
     void allProfilesAreBoundedAndPressureDecreasesWithHeight() {
         for (var body : Celestial.values()) {

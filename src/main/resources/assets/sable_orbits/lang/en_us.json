@@ -13,6 +13,7 @@
   "loading.sable_orbits.join": "Entering the world",
   "generator.sable_orbits.planetary.info": "Start on Earth. Cross the edges, fly through the atmosphere and visit other worlds.",
   "block.sable_orbits.mass_core": "Planetary Mass Core",
+  "block.sable_orbits.solar_plasma": "Solar Plasma",
   "block.sable_orbits.planet_core": "Planetary Core",
   "satellite.mission.status": "Satellite test · %s · Earth %s · pad %s %s %s · %s s",
   "satellite.mission.idle": "No flight test yet. Start one with /sableorbit mission landing.",

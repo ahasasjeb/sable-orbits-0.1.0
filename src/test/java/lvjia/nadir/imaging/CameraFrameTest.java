@@ -1,6 +1,7 @@
 package lvjia.nadir.imaging;
 
 import lvjia.nadir.universe.Celestial;
+import lvjia.nadir.world.CloudLayer;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,26 @@ class CameraFrameTest {
 
     private static CameraFrame.Cube box(double z, int color) {
         return new CameraFrame.Cube(new Vector3d(0, 0, z), new Quaterniond(), new Vector3d(1), -1, color, false);
+    }
+
+    @Test
+    void opaqueCloudDeckHidesTheCoreAndDriftsWithTime() throws Exception {
+        var frame = frame(CameraFrame.Band.OPTICAL, 96, 54);
+        var center = new Vector3d(0, 0, -180);
+        var behind = new CameraFrame.Cube(center, new Quaterniond(), new Vector3d(10), -1, 0xff0000, true);
+        byte[] first = null;
+        for (int tick : new int[]{0, 4000}) {
+            var layers = CloudLayer.visible(Celestial.JUPITER, true, new Vector3d(center).negate(), tick);
+            var cubes = new java.util.ArrayList<CameraFrame.Cube>();
+            for (var layer : layers) {
+                cubes.add(new CameraFrame.Cube(center, new Quaterniond(), new Vector3d(layer.radius()), layer));
+            }
+            var png = frame.render(cubes).png();
+            cubes.add(behind);
+            assertArrayEquals(png, frame.render(cubes).png());
+            if (first != null) assertFalse(java.util.Arrays.equals(first, png));
+            first = png;
+        }
     }
 
     @Test

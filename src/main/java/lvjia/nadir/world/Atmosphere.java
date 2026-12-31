@@ -66,6 +66,28 @@ public final class Atmosphere {
         return atAltitude(body, -depth * KM_PER_BLOCK);
     }
 
+    /** Signed distance from the surface of the playable cube, in plot blocks.
+     * Map the entire column down to the compact core onto the pressure knots. */
+    public static Sample terrain(Celestial body, double altitude) {
+        if (altitude < 0 && giant(body)) {
+            double thickness = body.width() / 2 - body.solidRadius();
+            return interior(body, -altitude * (64 - CORE_Y) / thickness);
+        }
+        return atAltitude(body, altitude * TERRAIN_KM);
+    }
+
+    public static double hazeHeight(Celestial body, boolean terrain) {
+        Profile profile = PROFILES[body.ordinal()];
+        if (profile == null || profile.opacity < .05 || body == SUN) return 0;
+        if (!terrain) return Math.min(body.radiusKm() * .07, profile.hazeKm) / OrbitMath.KM_PER_BLOCK;
+        return switch (body) {
+            case EARTH -> 21;
+            case JUPITER, SATURN, URANUS, NEPTUNE -> 7;
+            case TITAN, VENUS -> 5;
+            default -> Math.min(2, profile.hazeKm / TERRAIN_KM);
+        };
+    }
+
     public static Sample atAltitude(Celestial body, double km) {
         Profile profile = PROFILES[body.ordinal()];
         if (profile == null) return VACUUM;
@@ -98,7 +120,8 @@ public final class Atmosphere {
         Profile profile = PROFILES[planet.type().ordinal()];
         if (profile == null || entity.isNoGravity()) return;
         Vector3d local = planet.rotation().transformInverse(new Vector3d(dx, dy, dz));
-        double km = (Math.abs(local.get(local.maxComponent())) - planet.side() * .5) * OrbitMath.KM_PER_BLOCK;
+        double altitude = Math.abs(local.get(local.maxComponent())) - planet.side() * .5;
+        double km = altitude * (planet.mass() > 0 ? TERRAIN_KM : OrbitMath.KM_PER_BLOCK);
         if (km > 24 * profile.scaleHeight) return;
         double drag = atAltitude(planet.type(), Math.max(0, km)).drag;
         var v = planet.velocity();

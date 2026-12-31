@@ -25,14 +25,12 @@
       }
     },
     {
-      "name": "panel spar", "from": [0, 5, 7], "to": [16, 6, 9],
+      "name": "panel spar", "from": [-6.5, 6.2, 7.6], "to": [22.5, 6.8, 8.4],
       "faces": {
-        "up": { "texture": "#foil" },
-        "down": { "texture": "#foil" },
-        "north": { "texture": "#foil" },
-        "south": { "texture": "#foil" },
-        "west": { "texture": "#foil" },
-        "east": { "texture": "#foil" }
+        "up": { "uv": [0, 7.6, 16, 8.4], "texture": "#foil" },
+        "down": { "uv": [0, 7.6, 16, 8.4], "texture": "#foil" },
+        "north": { "uv": [0, 9.2, 16, 9.8], "texture": "#foil" },
+        "south": { "uv": [0, 9.2, 16, 9.8], "texture": "#foil" }
       }
     },
     {

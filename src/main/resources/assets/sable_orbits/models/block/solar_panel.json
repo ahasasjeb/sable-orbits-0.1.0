@@ -4,117 +4,143 @@
     "particle": "minecraft:block/blue_concrete",
     "cell": "minecraft:block/blue_concrete",
     "silver": "minecraft:block/iron_block",
+    "joint": "minecraft:block/netherite_block",
     "trace": "minecraft:block/light_blue_concrete"
   },
   "elements": [
     {
-      "name": "photovoltaic cells", "from": [0, 6, 1], "to": [16, 7.5, 15],
+      "name": "tilt pin", "from": [7, 5.75, 6.5], "to": [9, 7.25, 9.5],
       "faces": {
-        "up": { "texture": "#cell" },
-        "down": { "texture": "#cell" },
-        "north": { "texture": "#cell" },
-        "south": { "texture": "#cell" },
-        "west": { "texture": "#cell" },
-        "east": { "texture": "#cell" }
+        "up": { "texture": "#joint" }, "down": { "texture": "#joint" },
+        "west": { "texture": "#joint" }, "east": { "texture": "#joint" }
       }
     },
     {
-      "name": "collector", "from": [0, 5.9, 1], "to": [0.5, 7.6, 15],
+      "name": "photovoltaic cells", "from": [1.5, 5.75, 1.5], "to": [14.5, 7.25, 6],
       "faces": {
-        "up": { "texture": "#silver" },
-        "down": { "texture": "#silver" },
-        "north": { "texture": "#silver" },
-        "south": { "texture": "#silver" },
-        "west": { "texture": "#silver" },
-        "east": { "texture": "#silver" }
+        "up": { "texture": "#cell" }, "down": { "texture": "#cell" }
       }
     },
     {
-      "name": "collector", "from": [4, 5.9, 1], "to": [4.5, 7.6, 15],
+      "name": "collector", "from": [1, 5.5, 1.5], "to": [1.5, 7.5, 6],
       "faces": {
-        "up": { "texture": "#trace" },
-        "down": { "texture": "#trace" },
-        "north": { "texture": "#trace" },
-        "south": { "texture": "#trace" },
-        "west": { "texture": "#trace" },
-        "east": { "texture": "#trace" }
+        "up": { "texture": "#silver" }, "down": { "texture": "#silver" },
+        "west": { "texture": "#silver" }, "east": { "texture": "#silver" }
       }
     },
     {
-      "name": "collector", "from": [8, 5.9, 1], "to": [8.5, 7.6, 15],
+      "name": "collector", "from": [14.5, 5.5, 1.5], "to": [15, 7.5, 6],
       "faces": {
-        "up": { "texture": "#trace" },
-        "down": { "texture": "#trace" },
-        "north": { "texture": "#trace" },
-        "south": { "texture": "#trace" },
-        "west": { "texture": "#trace" },
-        "east": { "texture": "#trace" }
+        "up": { "texture": "#silver" }, "down": { "texture": "#silver" },
+        "west": { "texture": "#silver" }, "east": { "texture": "#silver" }
       }
     },
     {
-      "name": "collector", "from": [12, 5.9, 1], "to": [12.5, 7.6, 15],
+      "name": "busbar", "from": [1, 5.5, 1], "to": [15, 7.5, 1.5],
       "faces": {
-        "up": { "texture": "#trace" },
-        "down": { "texture": "#trace" },
-        "north": { "texture": "#trace" },
-        "south": { "texture": "#trace" },
-        "west": { "texture": "#trace" },
-        "east": { "texture": "#trace" }
+        "up": { "texture": "#silver" }, "down": { "texture": "#silver" },
+        "north": { "texture": "#silver" }, "south": { "texture": "#silver" },
+        "west": { "texture": "#silver" }, "east": { "texture": "#silver" }
       }
     },
     {
-      "name": "collector", "from": [15.5, 5.9, 1], "to": [16.0, 7.6, 15],
+      "name": "busbar", "from": [1, 5.5, 6], "to": [15, 7.5, 6.5],
       "faces": {
-        "up": { "texture": "#silver" },
-        "down": { "texture": "#silver" },
-        "north": { "texture": "#silver" },
-        "south": { "texture": "#silver" },
-        "west": { "texture": "#silver" },
-        "east": { "texture": "#silver" }
+        "up": { "texture": "#silver" }, "down": { "texture": "#silver" },
+        "north": { "texture": "#silver" }, "south": { "texture": "#silver" },
+        "west": { "texture": "#silver" }, "east": { "texture": "#silver" }
       }
     },
     {
-      "name": "busbar", "from": [0, 5.8, 1], "to": [16, 7.7, 1.5],
+      "name": "collector", "from": [4.5, 5.65, 1.5], "to": [5, 7.35, 6],
       "faces": {
-        "up": { "texture": "#silver" },
-        "down": { "texture": "#silver" },
-        "north": { "texture": "#silver" },
-        "south": { "texture": "#silver" },
-        "west": { "texture": "#silver" },
-        "east": { "texture": "#silver" }
+        "up": { "texture": "#trace" }, "down": { "texture": "#trace" },
+        "west": { "texture": "#trace" }, "east": { "texture": "#trace" }
       }
     },
     {
-      "name": "busbar", "from": [0, 5.8, 5.5], "to": [16, 7.7, 6.0],
+      "name": "collector", "from": [7.75, 5.65, 1.5], "to": [8.25, 7.35, 6],
       "faces": {
-        "up": { "texture": "#trace" },
-        "down": { "texture": "#trace" },
-        "north": { "texture": "#trace" },
-        "south": { "texture": "#trace" },
-        "west": { "texture": "#trace" },
-        "east": { "texture": "#trace" }
+        "up": { "texture": "#trace" }, "down": { "texture": "#trace" },
+        "west": { "texture": "#trace" }, "east": { "texture": "#trace" }
       }
     },
     {
-      "name": "busbar", "from": [0, 5.8, 10], "to": [16, 7.7, 10.5],
+      "name": "collector", "from": [11, 5.65, 1.5], "to": [11.5, 7.35, 6],
       "faces": {
-        "up": { "texture": "#trace" },
-        "down": { "texture": "#trace" },
-        "north": { "texture": "#trace" },
-        "south": { "texture": "#trace" },
-        "west": { "texture": "#trace" },
-        "east": { "texture": "#trace" }
+        "up": { "texture": "#trace" }, "down": { "texture": "#trace" },
+        "west": { "texture": "#trace" }, "east": { "texture": "#trace" }
       }
     },
     {
-      "name": "busbar", "from": [0, 5.8, 14.5], "to": [16, 7.7, 15.0],
+      "name": "busbar", "from": [1.5, 5.6, 3.5], "to": [14.5, 7.4, 4],
       "faces": {
-        "up": { "texture": "#silver" },
-        "down": { "texture": "#silver" },
-        "north": { "texture": "#silver" },
-        "south": { "texture": "#silver" },
-        "west": { "texture": "#silver" },
-        "east": { "texture": "#silver" }
+        "up": { "texture": "#trace" }, "down": { "texture": "#trace" },
+        "north": { "texture": "#trace" }, "south": { "texture": "#trace" }
+      }
+    },
+    {
+      "name": "photovoltaic cells", "from": [1.5, 5.75, 10], "to": [14.5, 7.25, 14.5],
+      "faces": {
+        "up": { "texture": "#cell" }, "down": { "texture": "#cell" }
+      }
+    },
+    {
+      "name": "collector", "from": [1, 5.5, 10], "to": [1.5, 7.5, 14.5],
+      "faces": {
+        "up": { "texture": "#silver" }, "down": { "texture": "#silver" },
+        "west": { "texture": "#silver" }, "east": { "texture": "#silver" }
+      }
+    },
+    {
+      "name": "collector", "from": [14.5, 5.5, 10], "to": [15, 7.5, 14.5],
+      "faces": {
+        "up": { "texture": "#silver" }, "down": { "texture": "#silver" },
+        "west": { "texture": "#silver" }, "east": { "texture": "#silver" }
+      }
+    },
+    {
+      "name": "busbar", "from": [1, 5.5, 9.5], "to": [15, 7.5, 10],
+      "faces": {
+        "up": { "texture": "#silver" }, "down": { "texture": "#silver" },
+        "north": { "texture": "#silver" }, "south": { "texture": "#silver" },
+        "west": { "texture": "#silver" }, "east": { "texture": "#silver" }
+      }
+    },
+    {
+      "name": "busbar", "from": [1, 5.5, 14.5], "to": [15, 7.5, 15],
+      "faces": {
+        "up": { "texture": "#silver" }, "down": { "texture": "#silver" },
+        "north": { "texture": "#silver" }, "south": { "texture": "#silver" },
+        "west": { "texture": "#silver" }, "east": { "texture": "#silver" }
+      }
+    },
+    {
+      "name": "collector", "from": [4.5, 5.65, 10], "to": [5, 7.35, 14.5],
+      "faces": {
+        "up": { "texture": "#trace" }, "down": { "texture": "#trace" },
+        "west": { "texture": "#trace" }, "east": { "texture": "#trace" }
+      }
+    },
+    {
+      "name": "collector", "from": [7.75, 5.65, 10], "to": [8.25, 7.35, 14.5],
+      "faces": {
+        "up": { "texture": "#trace" }, "down": { "texture": "#trace" },
+        "west": { "texture": "#trace" }, "east": { "texture": "#trace" }
+      }
+    },
+    {
+      "name": "collector", "from": [11, 5.65, 10], "to": [11.5, 7.35, 14.5],
+      "faces": {
+        "up": { "texture": "#trace" }, "down": { "texture": "#trace" },
+        "west": { "texture": "#trace" }, "east": { "texture": "#trace" }
+      }
+    },
+    {
+      "name": "busbar", "from": [1.5, 5.6, 12], "to": [14.5, 7.4, 12.5],
+      "faces": {
+        "up": { "texture": "#trace" }, "down": { "texture": "#trace" },
+        "north": { "texture": "#trace" }, "south": { "texture": "#trace" }
       }
     }
   ]

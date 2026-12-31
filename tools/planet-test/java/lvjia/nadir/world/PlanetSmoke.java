@@ -58,6 +58,7 @@ public final class PlanetSmoke {
                             radius + (type == EARTH ? 17 : 0));
                     check(pos != null && Sable.HELPER.getContaining(level, pos) == body,
                             "Incomplete plot " + type + " " + pos);
+                    checkColumn(body, type, direction, pos);
                 }
                 for (var holder : body.getPlot().getLoadedChunks()) {
                     for (var section : holder.getChunk().getSections()) if (!section.hasOnlyAir()) blocks++;
@@ -106,6 +107,42 @@ public final class PlanetSmoke {
         server.saveEverything(false, true, true);
         com.mojang.logging.LogUtils.getLogger().info("PLANETS_COMPLETE mspt={}", server.getAverageTickTimeNanos() / 1e6);
         server.halt(false);
+    }
+
+    private static void checkColumn(ServerSubLevel body, Celestial type, Direction face, BlockPos top) {
+        var level = body.getLevel();
+        var center = body.getPlot().getCenterBlock();
+        int radius = type.width() / 2;
+        if (Atmosphere.giant(type)) {
+            check(top.equals(center.relative(face, type.solidRadius())), "Solid gas layer " + type);
+            for (int i = radius; i > type.solidRadius(); i--) {
+                check(level.isEmptyBlock(center.relative(face, i)), "Obstructed descent " + type + " " + i);
+            }
+        } else if (type == SUN) {
+            var surface = level.getBlockState(top);
+            check(surface.is(Nadir.SOLAR_PLASMA.get()) && surface.getLightEmission(level, top) >= 12,
+                    "Dark photosphere " + face);
+            for (int i = 1; i <= radius; i++) {
+                var state = level.getBlockState(center.relative(face, i));
+                check(state.is(Nadir.SOLAR_PLASMA.get()) && state.getFluidState().isEmpty()
+                        && !state.isRandomlyTicking() && !state.hasBlockEntity(), "Active plasma " + i);
+            }
+        } else if (type == MOON || type == IO || type == GANYMEDE || type == EUROPA) {
+            check(level.getBlockState(center.relative(face, 1)).is(Blocks.RAW_IRON_BLOCK), "Metal core " + type);
+            check(level.getBlockState(center.relative(face, radius / 2)).is(type == MOON || type == IO
+                    ? Blocks.BLACKSTONE : Blocks.DEEPSLATE), "Mantle " + type);
+        }
+        switch (type) {
+            case EUROPA, GANYMEDE, CALLISTO, MIMAS, ENCELADUS, DIONE, ARIEL, UMBRIEL, TITANIA,
+                    OBERON, TRITON, PLUTO -> {
+                check(level.getFluidState(top).isEmpty(), "Exposed ocean " + type);
+                boolean ocean = false;
+                for (int i = 1; i < radius; i++) {
+                    if (level.getBlockState(center.relative(face, i)).is(Blocks.WATER)) ocean = true;
+                }
+                check(ocean, "Missing ocean " + type + " " + face);
+            }
+        }
     }
 
     private static void edits(ServerSubLevel earth) {

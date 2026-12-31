@@ -58,6 +58,45 @@ rom/programs/orbits/mission earth 160 20 0.1
 
 `mission` 会设定倾斜椭圆轨道并打印高度、相位、太阳辐照度和避障警报。电脑仍开机时，结束脚本后轨道仍有效。自然生成卫星的右键面板在修改同一目标的半长轴时保留倾角，必要时降低偏心率来保证近心点净空。
 
+## 用恒星和太阳定位
+
+让机头朝向开阔星空，在星载电脑运行 `rom/programs/orbits/starnav`。程序按当前朝向拍一张 512×320、水平视场 90° 的光学照片，消耗约 31.4 J。屏幕显示曝光刻、匹配星数、星位残差、机身前向与上方、日心距离和卫星质心的全局轨道坐标。太阳可在画面外。
+
+```lua
+local id = orbit.capture("optical", 512, 320, 90)
+repeat sleep(0.1) until orbit.photo(id).progress == 100
+local fix, reason = require("orbits.starnav").solve(orbit, id)
+if fix then print(fix.tick, #fix.hr, fix.rmsArcsec) end
+if fix and fix.position then
+    print(fix.position.x, fix.position.y, fix.position.z)
+else
+    print(reason)
+end
+```
+
+Lua 从曝光的 RGB 像素测量星点质心和亮度，按星间夹角匹配至少五颗亮星，求出 `right`、`up`、`forward`。返回的 `hr` 列出匹配的 HR 星号，`rmsArcsec` 是星位拟合的均方根角误差。窄视场、镜头遮挡或星点混叠可能导致 `too_few_stars` 或 `no_match`，此时换个朝向重拍。
+
+星载光学快门同步读取质心处的理想全向太阳传感器。照片的 `sunSensor.ray` 是机身坐标系中指向太阳的单位向量，`flux` 是相对 1 AU 的直射辐照度，独立于太阳能板朝向。Lua 把光线转到全局方向 `sun`，用 `149597.8707 / sqrt(flux)` 算出日心距离 `distance`，再沿相反方向得到日心坐标 `heliocentric`。加上曝光刻的太阳星历位置 `sunSensor.origin` 即为 `position`。天体挡住太阳中心时只返回姿态和 `no_sun`。结果对应曝光刻，距离越远，同一角误差造成的位置偏差越大。
+
+客户端和轨道相机共用 [BSC5P 亮星星表](https://heasarc.gsfc.nasa.gov/W3Browse/catalog/bsc5p.html)（Hoffleit 与 Warren，1991，NASA HEASARC），`rom/orbits/bsc5.csv` 收录 9,096 条有星等的记录。恒星方向固定在 J2000，亮度取 V 星等，色调由 B−V 近似。银河底图用 NASA [COBE/DIRBE 去黄道光全天观测](https://lambda.gsfc.nasa.gov/product/cobe/c_zsma.html)的 1.25 和 2.2 微米亮度作伪彩色显示。数据随模组离线提供。
+
+## 从地球轨道排队拍行星
+
+在星载电脑运行 `rom/programs/orbits/telescope mars jupiter neptune`，卫星会依次对准火星、木星和海王星。用 `rom/programs/orbits/telescope all` 拍八大行星，包括回拍地球。程序只控制姿态和相机，绕飞目标沿用当前设置。结束或按 Ctrl+T 暂停时，飞控转回自动调平。
+
+也可以先排队，再统一开始。下面的命令分两次加入目标，查看队列后开始拍摄。
+
+```sh
+rom/programs/orbits/telescope add mars jupiter
+rom/programs/orbits/telescope add neptune
+rom/programs/orbits/telescope list
+rom/programs/orbits/telescope run
+```
+
+卫星先尝试拍摄宽视场星空。取得定位后，程序用日心定位换算出的全局坐标和目标星历计算远行星的初始指向。日食、缺少导星、定位过期或拍摄近处天体时，改用飞控持续跟踪。机头进入目标方向 1° 范围后，望远镜在曝光刻微调光轴，按距离和天体尺寸自动变焦。遇到遮挡时先拍其余可见目标，再等下一次观测窗口。
+
+每张 512×512 光学照片耗电约 41.2 J，成片逐张写入星载电脑的 `/telescope/天体名-曝光刻-编号.png`。任务在 PNG 写完后才出队。暂停或重启后用 `run` 继续，用 `clear` 清空待拍列表。星上需留出足够的磁盘空间。六面太阳系中的照片取自实际方块场景。镜头在地球包围球外时，光学相机按行星尺度将地球上的水源方块渲染为不透明海面。
+
 ## 从主世界或其他维度遥控
 
 **默认没有无线指令处理程序。** 地面电脑不能调用卫星飞控。只有装在卫星上的电脑才能读传感器、控制任务、读取照片。玩家必须在星上编写 Lua 接收逻辑，也可以用下面的示例作为起点。自然生成和自制卫星都有持久加载票据，轨道附近没有玩家时，卫星自身和已开启的星载设备仍会继续运行。地面电脑也必须保持开机且所在区块已加载。
@@ -123,6 +162,7 @@ rom/programs/orbits/ground change-me download 1 earth.png
 | `orbit.attitude("rate", x,y,z)` | 跟随机身坐标系角速度，模长最大 1 弧度/秒 |
 | `orbit.attitude("track", name)`、`orbit.attitude("point", x,y,z)` | 持续跟踪目标或让机头朝向世界方向向量。镜头沿机身局部 −Z 轴 |
 | `orbit.capture(band="optical", w=640, h=360, fov=60 [, centerTarget])` | 快门在调用的游戏刻曝光并返回编号，后台排队出片。宽 1 至 6144、高 1 至 3456、水平视场 1 至 150 度均由玩家选择；可选目标名称/UUID 仅用于检查曝光当刻其几何参考中心位于画面中央 10%，未对准不拍摄 |
+| `orbit.telescope(name, size=512)` | 按天体名精跟踪并曝光，返回照片编号。机头须先转到目标方向 1° 内，镜头与目标中心间须视线畅通。边长 1～3456，视场可小于 1°。与普通快门共用冷却、电池、队列和相册。`orbit.photo(id).telescope` 含 `target`、曝光距离 `distance` 和成片中落在目标深度范围内的不透明像素数 `pixels` |
 | `orbit.photo(id)` | tick 是曝光刻；eye、forward、up、right 是曝光当刻镜头的世界坐标和方向，horizontalFov 与 fov 同为水平视场角；stage 为 queued（等待）、rendering（处理中）或 ready（可读取）；queuePosition 从 1 起，不在等待中为 0。另有 band、width、height、fov、progress、bytes、chunks 与 preview。预览为最多 48×18 的 term.blit 背景色行 |
 | `orbit.readPhoto(id, i)` | 从 1 到 chunks 顺序读取 PNG 二进制串，每块至多 12288 字节。按返回的曝光编号取图，缓存有界，重启丢失 |
 | `orbit.readPixels(id, x, y, w, h)` | 读取已完成照片的原始 RGB8 矩形，坐标从左上角 (0,0) 起；逐行从左到右、每个像素依次 R/G/B 三字节。每次最多 4096 像素、64 行，与下载原图的对应像素完全相同 |

@@ -41,10 +41,13 @@ final class SkyProjection {
         return Math.min(depth / Math.max(distance, 1e-12), far * 0.95 / Math.max(distance + radius, 1e-12));
     }
 
-    static double extent(Entry body) {
+    static double width(Entry body, double distance) {
+        return body.vanilla() ? body.type().diameter() : body.type().opticalWidth(body.side(), distance);
+    }
+
+    static double extent(Entry body, double distance) {
         if (body.type() == Celestial.SATURN) return SaturnRings.OUTER;
-        double width = body.vanilla() ? body.type().diameter() : body.side();
-        return width * (Math.sqrt(3) * 0.5);
+        return width(body, distance) * (Math.sqrt(3) * 0.5);
     }
 
     boolean visible(Entry body, double distance, double radius) {
@@ -55,15 +58,17 @@ final class SkyProjection {
     }
 
     Matrix4f relative(Entry body, double distance, double radius) {
+        return transform(body, scale(distance, radius));
+    }
+
+    Matrix4f transform(Entry body, double scale) {
         Vector3d p = body.center();
-        double scale = scale(distance, radius);
         return new Matrix4f(view).translate((float) ((p.x - eye.x) * scale), (float) ((p.y - eye.y) * scale),
                 (float) ((p.z - eye.z) * scale)).scale((float) scale);
     }
 
     boolean unresolved(Entry body, double distance) {
-        double width = body.vanilla() ? body.type().diameter() : body.side();
-        return width * focalPixels < 1.5 * distance;
+        return width(body, distance) * focalPixels < 1.5 * distance;
     }
 
     // Approximate reflected visible flux with a Lambert phase curve. The

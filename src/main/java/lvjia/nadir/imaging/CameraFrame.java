@@ -1,5 +1,7 @@
 package lvjia.nadir.imaging;
 
+import lvjia.nadir.universe.StarCatalog;
+import lvjia.nadir.world.CloudLayer;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
@@ -15,7 +17,7 @@ import javax.imageio.ImageIO;
 public final class CameraFrame {
     public enum Band { OPTICAL, INFRARED, ULTRAVIOLET, DEPTH }
     /** Environment sampled with the pose, never obtained by the worker from a live world.
-     * Ordinary dimensions use biome colour and daylight; the custom space atlas is unchanged.
+     * Ordinary dimensions use biome colour and daylight.
      */
     public record Background(boolean space, int zenith, int horizon, int nadir, double ambient,
                              double diffuse, boolean daylightDiscs) {
@@ -29,7 +31,16 @@ public final class CameraFrame {
      * Thermal emission is a separate game-only infrared signal, never a star/UV/optical flag.
      */
     public record Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint,
-                       boolean star, float opacity, int faces, float thermal) {
+                       boolean star, float opacity, int faces, float thermal, CloudLayer.View cloud) {
+        public Cube(Vector3d center, Quaterniond rotation, Vector3d half, CloudLayer.View cloud) {
+            this(center, rotation, half, -1, 0, false, cloud.opacity(), cloud.faces(), 0, cloud);
+        }
+
+        public Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint,
+                    boolean star, float opacity, int faces, float thermal) {
+            this(center, rotation, half, row, tint, star, opacity, faces, thermal, null);
+        }
+
         public Cube(Vector3d center, Quaterniond rotation, Vector3d half, int row, int tint, boolean star) {
             this(center, rotation, half, row, tint, star, 1, ALL_FACES);
         }
@@ -48,8 +59,8 @@ public final class CameraFrame {
                 throw new IllegalArgumentException("Invalid camera surface");
         }
     }
-    record Photo(byte[] png, List<String> preview, byte[] print, int[] rowOffsets) {
-        Photo(byte[] png, List<String> preview, byte[] print) { this(png, preview, print, new int[0]); }
+    record Photo(byte[] png, List<String> preview, byte[] print, int[] rowOffsets, int targetPixels) {
+        Photo(byte[] png, List<String> preview, byte[] print) { this(png, preview, print, new int[0], 0); }
     }
     static final int PRINT_WIDTH = 160, PRINT_HEIGHT = 90;
     static final int PRINT_BYTES = PRINT_WIDTH * PRINT_HEIGHT * 3;
@@ -63,19 +74,38 @@ public final class CameraFrame {
             {6, 7, 5, 4}, {7, 3, 1, 5}, {3, 2, 0, 1}, {2, 6, 4, 0}, {2, 3, 7, 6}, {4, 5, 1, 0}
     };
 
-    private record Texture(int[] rgb, int side) {
+    private record Texture(int[] rgb, int width) {
         static Texture read(String name) {
             try (var stream = CameraFrame.class.getResourceAsStream("/assets/sable_orbits/textures/space/" + name + ".png")) {
                 var image = ImageIO.read(stream);
                 int w = image.getWidth();
-                return new Texture(image.getRGB(0, 0, w, image.getHeight(), null, 0, w), w / 6);
+                return new Texture(image.getRGB(0, 0, w, image.getHeight(), null, 0, w), w);
             } catch (IOException e) {
                 throw new IllegalStateException(e);
             }
         }
 
         int sample(int face, int row, double u, double v) {
-            return rgb[(row * side + (int) (v * side)) * side * 6 + face * side + (int) (u * side)];
+            int side = width / 6;
+            return rgb[(row * side + (int) (v * side)) * width + face * side + (int) (u * side)];
+        }
+
+        // Invert the face UVs, then sample the same spherical field as weather.fsh.
+        int weather(int face, CloudLayer.View layer, double u, double v) {
+            double a = 2 * u - 1, b = 2 * v - 1;
+            double x = switch (face) { case 1 -> 1; case 2 -> -a; case 3 -> -1; default -> a; };
+            double y = switch (face) { case 4 -> 1; case 5 -> -1; default -> -b; };
+            double z = switch (face) { case 0 -> 1; case 1 -> -a; case 2 -> -1; case 3 -> a; case 4 -> b; default -> -b; };
+            if (layer.row() < 2) {
+                double north = -x;
+                x = y;
+                y = north;
+            }
+            double lon = Math.atan2(x, z) / Math.TAU + .5 + layer.phase();
+            double lat = Math.acos(y / Math.sqrt(1 + a*a + b*b)) / Math.PI;
+            int height = width / 2;
+            int row = layer.row() * height + (int) (.5 + lat * (height - 1));
+            return rgb[row * width + (int) ((lon - Math.floor(lon)) * width)];
         }
     }
 
@@ -84,12 +114,18 @@ public final class CameraFrame {
         static final Texture BODIES = Texture.read("surfaces"), SKY = Texture.read("milky_way");
     }
 
+    private static final class Weather {
+        static final Texture FIELD = Texture.read("weather");
+    }
+
     final Band band;
     final int width, height;
     final double fov;
     private final double focal, slopeX, slopeY, planeX, planeY;
     private final Vector3d eye, sun, skySun;
     private final Background background;
+    final Map<String, Object> sunSensor;
+    final Telescope telescope;
     private final Quaterniond view;
     volatile int progress;
 
@@ -99,8 +135,16 @@ public final class CameraFrame {
 
     CameraFrame(Band band, int width, int height, double fov, Vector3d eye, Quaterniond orientation, Vector3d sun,
                 Background background) {
-        if (width < 1 || height < 1 || width > 6144 || height > 3456 || !(fov >= 1 && fov <= 150))
-            throw new IllegalArgumentException("Expected 1..6144 x 1..3456 and horizontal FOV 1..150 degrees");
+        this(band, width, height, fov, eye, orientation, sun, background, Map.of(), null);
+    }
+
+    CameraFrame(Band band, int width, int height, double fov, Vector3d eye, Quaterniond orientation, Vector3d sun,
+                Background background, Map<String, Object> sunSensor, Telescope telescope) {
+        double minFov = telescope == null ? 1 : 1e-6;
+        if (width < 1 || height < 1 || width > 6144 || height > 3456 || !(fov >= minFov && fov <= 150))
+            throw new IllegalArgumentException(telescope == null
+                    ? "Expected 1..6144 x 1..3456 and horizontal FOV 1..150 degrees"
+                    : "Target outside telescope zoom range");
         this.band = band;
         this.width = width;
         this.height = height;
@@ -108,6 +152,8 @@ public final class CameraFrame {
         this.eye = new Vector3d(eye);
         this.sun = new Vector3d(sun);
         this.background = background;
+        this.sunSensor = sunSensor;
+        this.telescope = telescope;
         skySun = new Vector3d(sun).sub(eye);
         if (skySun.lengthSquared() > 0) skySun.normalize();
         view = new Quaterniond(orientation).normalize().conjugate();
@@ -118,7 +164,7 @@ public final class CameraFrame {
         planeY = Math.hypot(1, slopeY);
     }
 
-    private static Map<String, Double> xyz(Vector3d v) {
+    static Map<String, Double> xyz(Vector3d v) {
         return Map.of("x", v.x, "y", v.y, "z", v.z);
     }
 
@@ -148,11 +194,13 @@ public final class CameraFrame {
     private static final class StripeFaces {
         final List<Face> opaque = new ArrayList<>();
         final List<Face> transparent = new ArrayList<>();
+        final List<Spot> stars = new ArrayList<>();
     }
 
     Photo render(List<Cube> scene) throws IOException {
         var stripes = new StripeFaces[(height + STRIPE - 1) / STRIPE];
         Arrays.setAll(stripes, ignored -> new StripeFaces());
+        if (background.space && band == Band.OPTICAL) projectStars(stripes);
         int count = 0;
         for (var cube : scene) {
             if ((count++ & 255) == 0) checkInterrupted();
@@ -161,6 +209,7 @@ public final class CameraFrame {
         var rays = pixelRays();
         int[] rgb = new int[width * STRIPE];
         float[] depth = new float[width * STRIPE];
+        int visible = 0;
         TransparentSamples samples = null;
         var preview = new ArrayList<String>();
         byte[] print = new byte[PRINT_BYTES];
@@ -177,7 +226,11 @@ public final class CameraFrame {
                     if ((count++ & 255) == 0) checkInterrupted();
                     face.draw(y, 0, y, width, end, rgb, depth, null, rays);
                 }
-                if (band == Band.OPTICAL) sky(y, rgb, depth);
+                if (telescope != null) visible += telescope.countVisible(depth, size);
+                if (band == Band.OPTICAL) {
+                    sky(y, rgb, depth);
+                    for (var spot : stripe.stars) spot.draw(y, end, width, rgb, depth);
+                }
                 if (!stripe.transparent.isEmpty()) {
                     if (samples == null) samples = new TransparentSamples(size);
                     transparency(stripe.transparent, y, 0, y, width, end, rgb, depth, samples, rays);
@@ -187,7 +240,7 @@ public final class CameraFrame {
                 samplePrint(rgb, y, print);
                 progress = Math.min(99, (y + STRIPE) * 100 / height);
             }
-            return new Photo(output.finish(), List.copyOf(preview), print, output.rowOffsets());
+            return new Photo(output.finish(), List.copyOf(preview), print, output.rowOffsets(), visible);
         }
     }
 
@@ -298,6 +351,47 @@ public final class CameraFrame {
         }
     }
 
+    // Project once per exposure, independent of the resolution of the diffuse sky map.
+    private void projectStars(StripeFaces[] stripes) {
+        var ray = new Vector3d();
+        double gain = Math.min(1, focal * focal / (96 * 96));
+        for (var star : StarCatalog.STARS) {
+            view.transform(ray.set(star.x(), star.y(), star.z()));
+            if (ray.z >= 0) continue;
+            double x = width * .5 - focal * ray.x / ray.z;
+            double y = height * .5 + focal * ray.y / ray.z;
+            if (x < 0 || x >= width || y < 0 || y >= height) continue;
+            var spot = new Spot(x, y, star, gain);
+            int first = Math.max(0, (int) y - 1) / STRIPE;
+            int last = Math.min(height - 1, (int) y + 1) / STRIPE;
+            for (int i = first; i <= last; i++) stripes[i].stars.add(spot);
+        }
+    }
+
+    private record Spot(double x, double y, StarCatalog.Star star, double gain) {
+        // A quadratic B-spline conserves flux and the subpixel centroid over three samples.
+        private static double weight(double offset) {
+            double d = Math.abs(offset);
+            return d <= .5 ? .75 - d * d : .5 * (1.5 - d) * (1.5 - d);
+        }
+
+        void draw(int stripe, int end, int width, int[] pixels, float[] depth) {
+            for (int row = Math.max(stripe, (int) y - 1); row <= Math.min(end - 1, (int) y + 1); row++) {
+                double light = gain * weight(row + .5 - y);
+                for (int col = Math.max(0, (int) x - 1); col <= Math.min(width - 1, (int) x + 1); col++) {
+                    int i = (row - stripe) * width + col;
+                    if (depth[i] != Float.POSITIVE_INFINITY) continue;
+                    double w = light * weight(col + .5 - x);
+                    int rgb = pixels[i];
+                    int r = (rgb >> 16 & 255) + (int) Math.round(w * star.red());
+                    int g = (rgb >> 8 & 255) + (int) Math.round(w * star.green());
+                    int b = (rgb & 255) + (int) Math.round(w * star.blue());
+                    pixels[i] = Math.min(255, r) << 16 | Math.min(255, g) << 8 | Math.min(255, b);
+                }
+            }
+        }
+    }
+
     // The old sky cube crossed the near plane on four sides, each scanning the entire
     // image. Sample only uncovered pixels, choosing one cube face by dominant axis.
     private void sky(int stripe, int[] pixels, float[] depth) {
@@ -362,6 +456,7 @@ public final class CameraFrame {
     }
 
     private void add(StripeFaces[] stripes, Cube cube) {
+        if (cube.cloud != null && band == Band.DEPTH && cube.opacity < 1) return;
         if (cube.opacity == 0 || cube.faces == 0 || !cube.center.isFinite() || !cube.half.isFinite()
                 || cube.half.x <= 0 || cube.half.y <= 0 || cube.half.z <= 0) return;
         var center = view.transform(cube.center.sub(eye, new Vector3d()));
@@ -421,7 +516,7 @@ public final class CameraFrame {
             var direction = background.space ? view.transform(sun.sub(cube.center, new Vector3d()))
                     : view.transform(skySun, new Vector3d());
             light = direction.lengthSquared() > 0 ? Math.max(0, normal.dot(direction.normalize())) : 0;
-            solidColour = cube.row < 0 && band != Band.DEPTH
+            solidColour = cube.cloud == null && cube.row < 0 && band != Band.DEPTH
                     ? shade(cube.tint, light, cube.star, cube.thermal, 0, 0, 0) : 0;
             if (!doubleSided && plane >= 0) return;
             boolean behind = false, visible = false;
@@ -466,14 +561,20 @@ public final class CameraFrame {
                     double b = dv + t * (v.x * dx + v.y * dy - v.z);
                     if (!(a >= 0 && a < 1 && b >= 0 && b < 1)) continue;
                     int colour;
-                    if (cube.row < 0 && band != Band.DEPTH) {
+                    float opacity = cube.opacity;
+                    if (cube.cloud != null) {
+                        int argb = Weather.FIELD.weather(index, cube.cloud, a, b);
+                        opacity *= (argb >>> 24) / 255f;
+                        if (opacity == 0) continue;
+                        colour = shade(argb, light, false, 0, t, dx, dy);
+                    } else if (cube.row < 0 && band != Band.DEPTH) {
                         colour = solidColour;
                     } else {
                         int rgb = cube.row < 0 ? cube.tint : Atlas.BODIES.sample(index, cube.row, a, b);
                         colour = shade(rgb, light, cube.star, cube.thermal, t, dx, dy);
                     }
                     if (samples != null) {
-                        if (!samples.add(k, (float) t, colour, cube.opacity)) return false;
+                        if (!samples.add(k, (float) t, colour, opacity)) return false;
                     } else {
                         depth[k] = (float) t;
                         pixels[k] = colour;

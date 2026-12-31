@@ -3,9 +3,11 @@ package lvjia.nadir.imaging.scene;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import lvjia.nadir.imaging.CameraFrame;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.IdMapper;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.chunk.PalettedContainer;
+import org.joml.Quaterniond;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -16,6 +18,22 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class MeshEquivalenceTest {
+    @Test void fullBlockCullingUsesTheLensInPlotSpace() {
+        var pose = new Pose3d();
+        pose.position().set(-27400, 193, 144300);
+        pose.rotationPoint().set(32000000, 48, -32000000);
+        pose.orientation().rotateXYZ(.6, .2, .7);
+        pose.scale().set(1.25);
+        var plot = new SceneView.Pose(pose);
+        var at = new BlockPos(32000000, 48, -32000000);
+        for (int face = 0; face < 6; face++) {
+            var eye = plot.world(at.getX() + .5 + 130 * SectionFaces.DX[face],
+                    at.getY() + .5 + 130 * SectionFaces.DY[face], at.getZ() + .5 + 130 * SectionFaces.DZ[face]);
+            var view = new SceneView(eye, new Quaterniond(), 512, 512, 90);
+            assertEquals(1 << face, FrozenVolume.facingEye(at, view.localEye(plot)));
+        }
+    }
+
     private static final SectionFaces.Tile[] TILES = {
             new SectionFaces.Tile(new BlockAppearance.Material(0x887766,1,false,0),1),
             new SectionFaces.Tile(new BlockAppearance.Material(0x387cce,.36f,false,0),1),

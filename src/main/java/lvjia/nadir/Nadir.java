@@ -32,6 +32,7 @@ import lvjia.nadir.universe.Fragments;
 import lvjia.nadir.universe.Gravity;
 import lvjia.nadir.universe.OrbitMath;
 import lvjia.nadir.universe.OrbitalSpace;
+import lvjia.nadir.universe.SolarPlasmaBlock;
 import lvjia.nadir.universe.SolarSystem;
 import lvjia.nadir.universe.SunlightBlock;
 import lvjia.nadir.universe.SurfaceBlock;
@@ -71,6 +72,7 @@ public final class Nadir {
     public static final ResourceLocation SPACE = ResourceLocation.fromNamespaceAndPath(ID, "space");
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(ID);
     public static final DeferredBlock<SurfaceBlock> CORE = BLOCKS.register("planet_core", SurfaceBlock::new);
+    public static final DeferredBlock<SolarPlasmaBlock> SOLAR_PLASMA = BLOCKS.register("solar_plasma", SolarPlasmaBlock::new);
     public static final DeferredBlock<Block> MASS_CORE = BLOCKS.register("mass_core",
             () -> new Block(Block.Properties.of().strength(-1, 3_600_000).noLootTable()
                     .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)));
@@ -230,7 +232,7 @@ public final class Nadir {
             if (pos.equals(origin) && state.is(MASS_CORE.get())) {
                 return type.blockMass(true) + ((PlanetTerrain.Mass) body.getPlot()).sableOrbits$calibration();
             }
-            int r = type.width() / 2;
+            int r = type.solidRadius();
             if (Math.abs(pos.getX() - origin.getX()) <= r && Math.abs(pos.getY() - origin.getY()) <= r
                     && Math.abs(pos.getZ() - origin.getZ()) <= r && state.isCollisionShapeFullBlock(level, pos)) {
                 return type.blockMass(false);

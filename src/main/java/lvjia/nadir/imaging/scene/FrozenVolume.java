@@ -32,22 +32,26 @@ final class FrozenVolume implements BlockGetter {
     private final int minY, height;
     private final BlockPos kit;
     private final Quaterniond left, right;
+    private final boolean orbitalEarth;
     private final Long2ObjectOpenHashMap<Section> sections = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<BlockAppearance> sampled = new Long2ObjectOpenHashMap<>();
     private final Long2ByteOpenHashMap sampledFluidLight = new Long2ByteOpenHashMap();
     private static final Quaterniond IDENTITY = new Quaterniond();
     private static final Vector3d ZERO = new Vector3d(), HINGE = new Vector3d(.5, SolarTracking.HEIGHT, .5);
     private static final BlockAppearance.Material WATER = new BlockAppearance.Material(0x3e79c7, .36f, false);
+    private static final BlockAppearance.Material OCEAN = new BlockAppearance.Material(0x2457a3, 1, false);
     private static final BlockAppearance.Material LAVA = new BlockAppearance.Material(0xee7726, 1, true);
     private static final BlockAppearance.Material OTHER_FLUID = new BlockAppearance.Material(0x87b5ab, .6f, false);
 
-    FrozenVolume(SceneView.Pose pose, int minY, int height, BlockPos kit, Quaterniond left, Quaterniond right) {
+    FrozenVolume(SceneView.Pose pose, int minY, int height, BlockPos kit, Quaterniond left, Quaterniond right,
+                 boolean orbitalEarth) {
         this.pose = pose;
         this.minY = minY;
         this.height = height;
         this.kit = kit;
         this.left = left;
         this.right = right;
+        this.orbitalEarth = orbitalEarth;
     }
     boolean empty() { return sections.isEmpty(); }
     // Vanilla water/lava use uniform FluidType light levels. Other fluids may
@@ -145,12 +149,16 @@ final class FrozenVolume implements BlockGetter {
         }
     }
 
-    void mesh(List<CameraFrame.Cube> out, boolean infrared) {
+    void mesh(List<CameraFrame.Cube> out, CameraFrame.Band band, Vector3d eye) {
+        boolean infrared = band == CameraFrame.Band.INFRARED;
         var cache = new IdentityHashMap<BlockState,BlockAppearance>();
         var tiles = new java.util.HashMap<SectionFaces.Tile,SectionFaces.Tile>();
         var planar = new SectionFaces();
         var pos = new BlockPos.MutableBlockPos();
         var neighbor = new BlockPos.MutableBlockPos();
+        // A lens embedded in solid material can see exit faces. From outside,
+        // discard opaque back faces before they consume the scene mesh budget.
+        boolean outside = getBlockState(BlockPos.containing(eye.x, eye.y, eye.z)).isAir();
         for (var s : sections.values()) {
             if (Thread.currentThread().isInterrupted()) throw new IllegalStateException("Camera stopped");
             for (int j = 0; j < 4096; j++) {
@@ -168,6 +176,12 @@ final class FrozenVolume implements BlockGetter {
                 boolean hasFluid = !look.full() && !fluid.isEmpty();
                 float height = hasFluid ? fluidHeight(fluid, pos) : 0;
                 var mat = hasFluid ? fluidMaterial(fluid, pos, infrared) : null;
+                // At orbital scale each full sea cell represents 100 km of water.
+                // A translucent surface alone would show stars through the planet.
+                if (orbitalEarth && band == CameraFrame.Band.OPTICAL && mat == WATER && fluid.isSource()) {
+                    mat = OCEAN;
+                    height = 1;
+                }
                 int exposed = 0;
                 for (int face = 0; face < 6; face++) {
                     int nx = x + SectionFaces.DX[face], ny = y + SectionFaces.DY[face], nz = z + SectionFaces.DZ[face];
@@ -184,6 +198,7 @@ final class FrozenVolume implements BlockGetter {
                         if (!same) {
                             putTile(planar, tiles, face, x, y, z, new SectionFaces.Tile(mat, height));
                         } else if (face < 4 && (height == 1 || adjacent.getOwnHeight() < height)) {
+                            if (mat == OCEAN && adjacent.isSource()) continue;
                             var side = SectionFaces.Tile.fluidSide(mat, height, fluidHeight(adjacent, neighbor));
                             if (side != null) putTile(planar, tiles, face, x, y, z, side);
                         }
@@ -194,6 +209,8 @@ final class FrozenVolume implements BlockGetter {
                 int nozzle = infrared ? look.nozzleMask() : 0;
                 var normal = infrared ? look.material() : look.material().withThermal(0);
                 if (look.full()) {
+                    if (outside && exposed != 0 && normal.opacity() == 1) exposed &= facingEye(pos, eye);
+                    if (exposed == 0 || (outside && covered(pos, eye, neighbor, cache))) continue;
                     tile(planar, tiles, exposed & ~nozzle, x, y, z, normal, 1);
                     tile(planar, tiles, exposed & nozzle, x, y, z, look.nozzleMaterial(), 1);
                 } else {
@@ -207,6 +224,37 @@ final class FrozenVolume implements BlockGetter {
             planar.flush(s.x, s.y, s.z, pose, out);
         }
     }
+
+    static int facingEye(BlockPos pos, Vector3d eye) {
+        double x = eye.x - pos.getX(), y = eye.y - pos.getY(), z = eye.z - pos.getZ();
+        int mask = z > 1 ? 1 : z < 0 ? 4 : 0;
+        mask |= x > 1 ? 2 : x < 0 ? 8 : 0;
+        mask |= y > 1 ? 16 : y < 0 ? 32 : 0;
+        return mask;
+    }
+
+    // A quarter of the way from the block to the lens, the entire bundle of
+    // sight lines fits in a 0.75-block cube. If every intersected cell is solid,
+    // this block is hidden. This removes underground and far-side terrain
+    // without assuming the planet is solid after player edits.
+    private boolean covered(BlockPos pos, Vector3d eye, BlockPos.MutableBlockPos at,
+                            Map<BlockState, BlockAppearance> cache) {
+        double x = .75 * pos.getX() + .25 * eye.x;
+        double y = .75 * pos.getY() + .25 * eye.y;
+        double z = .75 * pos.getZ() + .25 * eye.z;
+        for (int py = (int) Math.floor(y); py <= y + .75; py++) {
+            for (int pz = (int) Math.floor(z); pz <= z + .75; pz++) {
+                for (int px = (int) Math.floor(x); px <= x + .75; px++) {
+                    var state = state(px, py, pz);
+                    if (state.isAir() || hardware(state)) return false;
+                    var block = appearance(state, at.set(px, py, pz), cache);
+                    if (!block.full() || block.material().opacity() < 1) return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private BlockAppearance.Material fluidMaterial(FluidState fluid, BlockPos pos, boolean infrared) {
         var material = fluid.is(FluidTags.WATER) ? WATER : fluid.is(FluidTags.LAVA) ? LAVA : OTHER_FLUID;
         if (!infrared) return material.withThermal(0);

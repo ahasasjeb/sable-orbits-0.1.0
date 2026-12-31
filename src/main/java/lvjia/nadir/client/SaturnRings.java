@@ -40,11 +40,11 @@ final class SaturnRings {
 
     private SaturnRings() {}
 
-    static void draw(BufferBuilder mesh, SkyProjection lens, Entry saturn, Vector3d sun) {
+    static void draw(BufferBuilder mesh, SkyProjection lens, Entry saturn, Vector3d sun, boolean tracked) {
         double distance = lens.distance(saturn);
         double pixels = OUTER * lens.focalPixels / distance;
         if (pixels < 2 || !lens.visible(saturn, distance, OUTER)) return;
-        Matrix4f plane = lens.relative(saturn, distance, OUTER).rotate(saturn.rotation());
+        Matrix4f plane = lens.transform(saturn, tracked ? 1 : lens.scale(distance, OUTER)).rotate(saturn.rotation());
         Vector3d light = saturn.rotation().transformInverse(sun.sub(saturn.center(), new Vector3d())).normalize();
         double radius = saturn.side() * 0.5;
         int stride = pixels > 100 ? 1 : 4;

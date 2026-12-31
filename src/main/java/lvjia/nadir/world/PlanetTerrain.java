@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.universe.Celestial;
+import lvjia.nadir.universe.SolarPlasmaBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
@@ -43,7 +44,7 @@ public final class PlanetTerrain {
         var level = body.getLevel();
         var plot = body.getPlot();
         var center = plot.getCenterBlock();
-        int radius = type.width() / 2;
+        int radius = type.solidRadius();
         long seed = RandomSupport.mixStafford13(level.getSeed() ^ type.ordinal());
         var terrain = type == EARTH ? new EarthTerrain(level, center) : null;
         var surface = terrain == null ? new Surface(type, seed) : null;
@@ -80,7 +81,7 @@ public final class PlanetTerrain {
                             BlockState state;
                             if (x == 0 && y == 0 && z == 0) state = Nadir.MASS_CORE.get().defaultBlockState();
                             else if (terrain != null) state = terrain.block(x, y, z, entities);
-                            else state = surface.block(x, y, z).defaultBlockState();
+                            else state = surface.block(x, y, z);
                             if (state.isAir()) continue;
                             states.getAndSetUnchecked(x - startX, y - baseY, z - startZ, state);
                             filled = true;
@@ -117,6 +118,7 @@ public final class PlanetTerrain {
     private static final class Surface {
         final Celestial body;
         final Materials palette;
+        final Geology geology;
         final int radius;
         final long seed;
         final SimplexNoise noise;
@@ -124,19 +126,40 @@ public final class PlanetTerrain {
         Surface(Celestial body, long seed) {
             this.body = body;
             this.seed = seed;
-            radius = body.width() / 2;
+            radius = body.solidRadius();
             palette = materials(body);
+            geology = new Geology(body, palette.deep);
             noise = new SimplexNoise(RandomSource.create(seed));
         }
 
-        Block block(int x, int y, int z) {
+        BlockState block(int x, int y, int z) {
             int shell = Math.max(Math.abs(x), Math.max(Math.abs(y), Math.abs(z)));
             int depth = radius - shell;
-            if (body.shell() && depth >= 4) {
-                int axes = (Math.abs(x) <= 1 ? 1 : 0) + (Math.abs(y) <= 1 ? 1 : 0) + (Math.abs(z) <= 1 ? 1 : 0);
-                return axes < 2 ? Blocks.AIR : palette.deep;
+            if (body == SUN) {
+                if (depth >= 4) {
+                    int axes = (Math.abs(x) <= 1 ? 1 : 0) + (Math.abs(y) <= 1 ? 1 : 0) + (Math.abs(z) <= 1 ? 1 : 0);
+                    if (axes < 2) return Blocks.AIR.defaultBlockState();
+                }
+                int heat = 0;
+                if (depth == 0) {
+                    double broad = noise.getValue(x * .055, y * .055, z * .055);
+                    double fine = noise.getValue(x * .38, y * .38, z * .38);
+                    heat = broad < -.65 ? 1 : fine + .5 * broad > 0 ? 3 : 2;
+                }
+                return palette.surface.defaultBlockState().setValue(SolarPlasmaBlock.HEAT, heat);
             }
-            if (depth > 5) return palette.deep;
+            return rock(x, y, z, shell, depth).defaultBlockState();
+        }
+
+        private Block rock(int x, int y, int z, int shell, int depth) {
+            if (Atmosphere.giant(body)) return geology.at(depth, x, y, z);
+            if (body == CALLISTO && shell < radius * .82 || body == RHEA && depth > 0) {
+                return noise.getValue(x * .37, y * .37, z * .37) > .12 ? Blocks.PACKED_ICE : Blocks.TUFF;
+            }
+            if (body == TITAN && depth >= 2 && depth <= 4) {
+                return noise.getValue(x * .23, y * .23, z * .23) > .35 ? Blocks.WATER : Blocks.BLUE_ICE;
+            }
+            if (depth > geology.maxCut) return geology.at(depth, x, y, z);
             // Project onto the reference face so a cut exposes solid rock below it.
             double scale = (double) radius / shell;
             double u = x * scale, v = y * scale, w = z * scale;
@@ -146,12 +169,6 @@ public final class PlanetTerrain {
                 if (Math.abs(x) + Math.abs(y) + Math.abs(z) == 3 * radius && fine < -.1) return Blocks.AIR;
                 return fine > 0 ? palette.surface : palette.patches;
             }
-            if (body == SUN) {
-                if (depth > 0) return palette.deep;
-                if (broad < -.6) return Blocks.MAGMA_BLOCK;
-                return fine > 0 ? palette.surface : palette.patches;
-            }
-            if (Atmosphere.giant(body)) return clouds(depth, v, broad, fine);
             int cut;
             Block cover = broad + .4 * fine > 0 ? palette.surface : palette.patches;
             switch (body) {
@@ -179,28 +196,16 @@ public final class PlanetTerrain {
                     double pitting = crater(u, v, w, 5);
                     cut = (int) (1 + .65 * fine + .85 * broad + 3.5 * basin + 1.5 * pitting);
                     if (body == MOON && broad < -.3) cover = Blocks.BASALT;
+                    if (body == IAPETUS) cover = u > broad * 2 ? Blocks.BROWN_TERRACOTTA : Blocks.SNOW_BLOCK;
+                    if (body == CHARON && v > radius * .86) cover = Blocks.RED_TERRACOTTA;
                     if (body == MERCURY && basin > .4) cover = Blocks.SMOOTH_BASALT;
                     if (body == CERES && basin > .25) cover = Blocks.CALCITE;
                     if (body == VESTA && v < -.8 * radius) cut += 1;
                 }
             }
-            cut = Math.clamp(cut, 0, Math.min(5, radius / 3));
+            cut = Math.clamp(cut, 0, geology.maxCut);
             if (depth < cut) return Blocks.AIR;
-            return depth == cut ? cover : palette.deep;
-        }
-
-        private Block clouds(int depth, double latitude, double broad, double turbulence) {
-            if (depth >= 2) return palette.deep;
-            double wind = switch (body) {
-                case JUPITER -> Math.sin(latitude * .57 + broad + .45 * turbulence);
-                case SATURN -> Math.sin(latitude * .31 + broad * .4) + .2 * turbulence;
-                case URANUS -> Math.cos(latitude * .16) + .2 * broad;
-                default -> Math.sin(latitude * .36 + 1.4 * broad) - .4 * turbulence;
-            };
-            if (depth == 0 && wind < -.85) return Blocks.AIR;
-            if (body == JUPITER && broad > .65 && latitude < 0) return Blocks.RED_TERRACOTTA;
-            if (body == NEPTUNE && broad < -.65) return Blocks.BLUE_TERRACOTTA;
-            return wind > 0 ? palette.surface : palette.patches;
+            return depth == cut ? cover : geology.at(depth, x, y, z);
         }
 
         private double crater(double x, double y, double z, double size) {
@@ -221,7 +226,7 @@ public final class PlanetTerrain {
 
     private static Materials materials(Celestial body) {
         return switch (body) {
-            case SUN -> new Materials(Blocks.GLOWSTONE, Blocks.SHROOMLIGHT, Blocks.NETHERRACK);
+            case SUN -> new Materials(Nadir.SOLAR_PLASMA.get(), Nadir.SOLAR_PLASMA.get(), Nadir.SOLAR_PLASMA.get());
             case MERCURY -> new Materials(Blocks.BASALT, Blocks.ANDESITE, Blocks.BLACKSTONE);
             case VENUS -> new Materials(Blocks.SMOOTH_BASALT, Blocks.ORANGE_TERRACOTTA, Blocks.BASALT);
             case MARS -> new Materials(Blocks.RED_SANDSTONE, Blocks.RED_TERRACOTTA, Blocks.RED_SANDSTONE);
@@ -230,10 +235,7 @@ public final class PlanetTerrain {
             case ARROKOTH -> new Materials(Blocks.RED_TERRACOTTA, Blocks.GRANITE, Blocks.BROWN_TERRACOTTA);
             case BENNU -> new Materials(Blocks.BLACKSTONE, Blocks.DEEPSLATE, Blocks.TUFF);
             case EROS, DIDYMOS, DIMORPHOS -> new Materials(Blocks.ANDESITE, Blocks.TUFF, Blocks.STONE);
-            case JUPITER -> new Materials(Blocks.ORANGE_TERRACOTTA, Blocks.WHITE_TERRACOTTA, Blocks.RED_TERRACOTTA);
-            case SATURN -> new Materials(Blocks.SMOOTH_SANDSTONE, Blocks.WHITE_TERRACOTTA, Blocks.YELLOW_TERRACOTTA);
-            case URANUS -> new Materials(Blocks.LIGHT_BLUE_CONCRETE, Blocks.SNOW_BLOCK, Blocks.PACKED_ICE);
-            case NEPTUNE -> new Materials(Blocks.BLUE_CONCRETE, Blocks.LIGHT_BLUE_CONCRETE, Blocks.BLUE_ICE);
+            case JUPITER, SATURN, URANUS, NEPTUNE -> new Materials(Blocks.TUFF, Blocks.TUFF, Blocks.TUFF);
             case PLUTO -> new Materials(Blocks.PACKED_ICE, Blocks.GRANITE, Blocks.BLUE_ICE);
             case MAKEMAKE -> new Materials(Blocks.PINK_TERRACOTTA, Blocks.SNOW_BLOCK, Blocks.PACKED_ICE);
             case HAUMEA -> new Materials(Blocks.PACKED_ICE, Blocks.SNOW_BLOCK, Blocks.BLUE_ICE);

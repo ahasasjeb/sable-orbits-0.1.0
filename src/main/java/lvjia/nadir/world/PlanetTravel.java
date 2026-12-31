@@ -67,6 +67,9 @@ public final class PlanetTravel {
     private static BlockPos landingSite(ServerSubLevel body, Celestial type, Direction face) {
         var level = body.getLevel();
         var center = body.getPlot().getCenterBlock();
+        // Start a descent above the one-bar cloud deck, even when the first
+        // colliding block is dozens of blocks below the visible atmosphere.
+        if (Atmosphere.giant(type)) return center.relative(face, type.width() / 2 + 3);
         var bounds = body.getPlot().getBoundingBox();
         int height = switch (face) {
             case UP -> bounds.maxY() - center.getY();

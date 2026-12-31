@@ -295,8 +295,9 @@ public final class OrbitComputers implements ILuaAPI {
                     boolean planetary = PlanetaryWorld.isSurface(planet.getLevel());
                     double kmPerBlock = planetary ? Celestial.TERRAIN_KM : OrbitMath.KM_PER_BLOCK;
                     double width = planetary ? type.width() : type.side;
-                    double altitude = (Math.abs(position.get(position.maxComponent())) - width * .5) * kmPerBlock;
-                    var air = Atmosphere.atAltitude(type, altitude);
+                    double height = Math.abs(position.get(position.maxComponent())) - width * .5;
+                    double altitude = height * kmPerBlock;
+                    var air = planetary ? Atmosphere.terrain(type, height) : Atmosphere.atAltitude(type, altitude);
                     info.put("surface", Map.of("face", face.getName(), "width", width,
                             "kmPerBlock", kmPerBlock, "altitudeKm", altitude,
                             "layer", air.layer().name().toLowerCase(java.util.Locale.ROOT),
@@ -441,6 +442,28 @@ public final class OrbitComputers implements ILuaAPI {
         f.avoid = enabled;
     }
 
+    private static double exposureCost(Satellite flight, int width, int height) throws LuaException {
+        double cost = 15 + width * (double) height / 10000;
+        if (cost > flight.power.charge) throw new LuaException("Not enough charge for this exposure");
+        return cost;
+    }
+
+    @LuaFunction(mainThread = true)
+    public final int telescope(IArguments args) throws LuaException {
+        var a = access();
+        int size = args.optInt(1, 512);
+        if (size < 1 || size > 3456) throw new LuaException("Expected a square image size of 1..3456");
+        double cost = exposureCost(a.flight, size, size);
+        try {
+            var type = Celestial.byId(args.getString(0));
+            int id = a.flight.camera.telescope(a.solar, a.container, a.body, type, size);
+            charge(a.flight, cost);
+            return id;
+        } catch (IllegalArgumentException e) {
+            throw new LuaException(e.getMessage());
+        }
+    }
+
     @LuaFunction(mainThread = true)
     public final int capture(IArguments args) throws LuaException {
         var a = access();
@@ -452,8 +475,7 @@ public final class OrbitComputers implements ILuaAPI {
         }
         try {
             int w = args.optInt(1, 640), h = args.optInt(2, 360);
-            double cost = 15 + w * (double) h / 10000;
-            if (cost > a.flight.power.charge) throw new LuaException("Not enough charge for this exposure");
+            double cost = exposureCost(a.flight, w, h);
             var name = args.optString(4);
             Vector3d target = name.isPresent() ? a.solar.opticalCenter(a.container, a.other(name.get())) : null;
             int id = a.flight.camera.capture(a.solar, a.container, a.body, band, w, h, args.optFiniteDouble(3, 60), target);

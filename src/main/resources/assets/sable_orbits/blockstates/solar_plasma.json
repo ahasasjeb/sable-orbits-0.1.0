@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "heat=0": { "model": "sable_orbits:block/solar_plasma" },
+    "heat=1": { "model": "sable_orbits:block/sunspot" },
+    "heat=2": { "model": "sable_orbits:block/solar_plasma" },
+    "heat=3": { "model": "sable_orbits:block/solar_granule" }
+  }
+}
