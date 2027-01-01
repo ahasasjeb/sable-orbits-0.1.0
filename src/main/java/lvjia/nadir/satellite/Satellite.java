@@ -34,10 +34,12 @@ public final class Satellite extends SavedData {
     private final Vector3d scratch = new Vector3d();
     private int jets;
     private LandingMission landing;
+    PlutoBerth plutoBerth; // Local CC survey controller; never re-arm on restart.
+    boolean plutoParking; // Only the verified handoff can arm periodic clearance checks.
 
     public LandingMission landing() { return landing; }
     public boolean onMission() { return landing != null && landing.active(); }
-    String mode() { return onMission() ? landing.mode() : mission; }
+    String mode() { return plutoBerth != null ? "pluto_berth" : onMission() ? landing.mode() : mission; }
 
     void startLanding(LandingMission plan) {
         landing = plan;
@@ -126,6 +128,8 @@ public final class Satellite extends SavedData {
 
     void configure(UUID target, double radius, double phase) {
         this.target = target;
+        plutoParking = false;
+        plutoBerth = null;
         resume();
         attitude = "level";
         tracking = null;
@@ -153,6 +157,8 @@ public final class Satellite extends SavedData {
     }
 
     void disarm() {
+        plutoParking = false;
+        plutoBerth = null;
         cutControl(mission.equals("freefall") ? "freefall" : "coast");
         attitude = "free";
         tracking = null;
@@ -167,11 +173,19 @@ public final class Satellite extends SavedData {
         order = new Guidance.Order(mode, 0, 0, 0, false);
     }
 
-    void enterFreefall() {
-        if (!mission.equals("freefall")) {
+    boolean enterFreefall() {
+        // The older generated Earth landing mission keeps its exclusive
+        // controls. A stock-kit survey, in contrast, never interlocks the
+        // emergency engine cutoff, even on an empty bus.
+        if (onMission()) return false;
+        boolean hadBerth = plutoBerth != null;
+        plutoParking = false;
+        plutoBerth = null;
+        if (hadBerth || !mission.equals("freefall")) {
             cutControl("freefall");
             dirty();
         }
+        return true;
     }
 
     boolean spend(double joules) {
@@ -269,7 +283,7 @@ public final class Satellite extends SavedData {
         UUID ignored = mission.equals("impact") ? destination : null;
         for (var other : system.readings().values()) {
             UUID id = other.id();
-            if (!id.equals(craft) && !id.equals(ignored)) {
+            if (!id.equals(craft) && !id.equals(ignored) && (plutoBerth == null || !plutoBerth.primary(id))) {
                 proximity.check(id, other.center(), other.velocity(), other.radius());
             }
         }
@@ -320,7 +334,9 @@ public final class Satellite extends SavedData {
         desired.zero();
         if (attitude.equals("rate")) pose.transform(desired.set(pointing));
         else if (order.level()) {
-            if ((attitude.equals("point") || attitude.equals("track")) && pointing.lengthSquared() > 1e-10) {
+            if (plutoBerth != null) {
+                plutoBerth.rotation(body, error, scratchRotation);
+            } else if ((attitude.equals("point") || attitude.equals("track")) && pointing.lengthSquared() > 1e-10) {
                 scratch.set(pointing).normalize();
                 up.set(0, 1, 0);
                 if (Math.abs(scratch.y) > 0.999) up.set(0, 0, 1);
@@ -356,6 +372,11 @@ public final class Satellite extends SavedData {
         gravity.set(impulse).div(mass * dt);
         acceleration.set(gravity);
         force.zero();
+        if (plutoBerth != null) {
+            plutoBerth.steer(this, body, pipeline, gravity, force, mass);
+            burn(body, impulse, mass, dt);
+            return;
+        }
         if (landing != null && landing.steering() && host != null) {
             landing.steer(this, body, host, pipeline, position, velocity, gravity, force, mass);
             burn(body, impulse, mass, dt);
