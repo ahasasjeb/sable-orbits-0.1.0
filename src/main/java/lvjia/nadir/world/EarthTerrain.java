@@ -130,6 +130,16 @@ public final class EarthTerrain {
         }
     }
 
+    /** Weather has a radial sea-level datum, not a storage Y. Keep horizontal climate noise
+     * in the same unfolded tiles as the terrain instead of using distant Sable plot addresses. */
+    public static BlockPos climatePosition(Direction up, int x, int y, int z) {
+        var frame = SurfaceFrame.at(up.getStepX(), up.getStepY(), up.getStepZ());
+        int u = Math.clamp(SurfaceFrame.component(frame.east, x, y, z), -RADIUS, RADIUS);
+        int v = Math.clamp(SurfaceFrame.component(frame.south, x, y, z), -RADIUS, RADIUS);
+        return new BlockPos(u + (frame.ordinal() % 3) * TILE,
+                63 + SurfaceFrame.component(up, x, y, z) - RADIUS, v + (frame.ordinal() / 3) * TILE);
+    }
+
     private ChunkAccess source(int x, int y, int z) {
         var frame = SurfaceFrame.at(x, y, z);
         int slot = frame.ordinal();

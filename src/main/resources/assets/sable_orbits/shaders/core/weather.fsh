@@ -2,6 +2,8 @@
 
 uniform sampler2D Sampler0;
 uniform vec4 ColorModulator;
+uniform vec4 CloudFlash; // body-fixed cube coordinates and local pulse amplitude
+uniform float FlashInvRadius2;
 in vec2 texCoord0;
 in vec4 vertexColor;
 out vec4 fragColor;
@@ -30,5 +32,11 @@ void main() {
         cloud.rgb *= 1.0 + 0.55 * density * detail;
         if (vertexColor.a < 1.0) cloud.a = clamp(cloud.a + density * detail * 0.7, 0.0, 1.0);
     }
-    fragColor = vec4(cloud.rgb * light, cloud.a * vertexColor.a) * ColorModulator;
+    vec3 base = cloud.rgb * light;
+    if (CloudFlash.w > 0.0) {
+        vec3 dist = local - CloudFlash.xyz;
+        float weight = max(0.0, 1.0 - dot(dist, dist) * FlashInvRadius2);
+        base = mix(base, vec3(220.0, 231.0, 255.0) / 255.0, CloudFlash.w * weight * weight);
+    }
+    fragColor = vec4(base, cloud.a * vertexColor.a) * ColorModulator;
 }

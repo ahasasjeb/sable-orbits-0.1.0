@@ -137,7 +137,8 @@ public class Camera {
                 CameraFrame.Background.SPACE, sunSensor, telescope);
         if (centerTarget != null && !projection.centered(centerTarget))
             throw new IllegalArgumentException("Camera target not centered");
-        var scene = SceneCapture.capture(level, solar, container, frozenEye, frozenRotation, w, h, fov, budget);
+        var scene = SceneCapture.capture(level, solar, container, frozenEye, frozenRotation, w, h, fov, budget,
+                band == CameraFrame.Band.OPTICAL);
         var exposure = new CameraFrame(band, w, h, fov, frozenEye, frozenRotation, scene.light(), scene.background(),
                 sunSensor, telescope);
         int id = serial == Integer.MAX_VALUE ? 1 : serial + 1;

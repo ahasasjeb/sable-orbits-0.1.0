@@ -2,6 +2,7 @@ package lvjia.nadir.world;
 
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.universe.OrbitMath;
+import lvjia.nadir.world.weather.CloudFlash;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
@@ -40,14 +41,29 @@ public record CloudLayer(int row, double blocks, double km, int periodTicks, flo
         return LAYERS.getOrDefault(body, List.of());
     }
 
+    /** Direct view of astronomical sources above a permanent deck, not the light
+     * scattered by the atmosphere itself. Altitude is in that preset's blocks. */
+    public static double directSky(Celestial body, boolean terrain, double altitude) {
+        if (body != VENUS && !Atmosphere.giant(body)) return 1;
+        double base = body == VENUS ? of(body).getFirst().radius(0, terrain) : 0;
+        double thickness = terrain ? 1 : 10 / OrbitMath.KM_PER_BLOCK;
+        double t = Math.clamp((altitude - base) / thickness, 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
     public double radius(double half, boolean terrain) {
         return half + (terrain ? blocks : km / OrbitMath.KM_PER_BLOCK);
     }
 
     /** A snapshot is also used by the camera worker, which never reads live time. */
-    public record View(int row, double radius, float phase, float opacity, int faces, EarthClouds earth) {}
+    public record View(int row, double radius, float phase, float opacity, int faces, EarthClouds earth,
+                       CloudFlash storm) {}
 
     public static List<View> visible(Celestial body, boolean terrain, Vector3d eye, double tick) {
+        return visible(body, terrain, eye, tick, 0);
+    }
+
+    public static List<View> visible(Celestial body, boolean terrain, Vector3d eye, double tick, float thunder) {
         var layers = of(body);
         if (layers.isEmpty()) return List.of();
         double half = (terrain ? body.width() : body.side) * .5;
@@ -68,7 +84,11 @@ public record CloudLayer(int row, double blocks, double km, int periodTicks, flo
             }
             int faces = altitude > 0 ? facing(eye, radius) : 0x3f;
             float phase = (float) ((tick % layer.periodTicks) / layer.periodTicks);
-            var view = new View(layer.row, radius, phase, alpha, faces, body == EARTH ? EarthClouds.snapshot() : null);
+            // An intracloud flash illuminates the main giant deck; neither the
+            // upper veil nor the deep layers acquire an independent light source.
+            var storm = layer.row >= 3 && layer.row <= 6
+                    ? CloudFlash.capture(body, faces, (long) Math.floor(tick), thunder) : null;
+            var view = new View(layer.row, radius, phase, alpha, faces, body == EARTH ? EarthClouds.snapshot() : null, storm);
             if (altitude > 0) result.addFirst(view);
             else result.add(view);
             if (alpha == 1) break;

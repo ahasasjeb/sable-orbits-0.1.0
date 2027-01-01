@@ -16,7 +16,7 @@ final class PlanetOptics {
     private PlanetOptics() {}
 
     static void atmosphere(SceneView view, SceneView.Pose pose, Celestial type, boolean terrain,
-                           Vector3d eye, Vector3d center, Vector3d sun, long tick, List<CameraFrame.Cube> out) {
+                           Vector3d eye, Vector3d center, Vector3d sun, long tick, float thunder, List<CameraFrame.Cube> out) {
         double half = (terrain ? type.width() : type.side) * .5;
         double distance = eye.distance(center);
         double radius = half + Atmosphere.hazeHeight(type, terrain);
@@ -24,7 +24,7 @@ final class PlanetOptics {
         if (!view.visible(center, extent * pose.largestScale)) return;
         var localEye = pose.rotation.transformInverse(eye.sub(center, new Vector3d())).div(pose.scale);
         var light = pose.rotation.transformInverse(sun.sub(center, new Vector3d())).normalize();
-        for (var layer : CloudLayer.visible(type, terrain, localEye, tick)) {
+        for (var layer : CloudLayer.visible(type, terrain, localEye, tick, thunder)) {
             double r = layer.radius();
             var size = pose.half(r, r, r);
             if (view.visible(center, size.length())) out.add(new CameraFrame.Cube(center, pose.rotation, size, layer));

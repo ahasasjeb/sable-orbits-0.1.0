@@ -64,10 +64,10 @@ record SceneLighting(CameraFrame.Background background, Vector3d light) {
         return new SceneLighting(bg, light);
     }
 
-    private static int brightness(int rgb, double gain) {
+    static int brightness(int rgb, double gain) {
         return (int)((rgb>>16&255)*gain)<<16 | (int)((rgb>>8&255)*gain)<<8 | (int)((rgb&255)*gain);
     }
-    private static int blend(int a, int b, double t) {
+    static int blend(int a, int b, double t) {
         int result = 0;
         for (int shift=0;shift<=16;shift+=8) {
             int x = a>>shift&255, y = b>>shift&255;

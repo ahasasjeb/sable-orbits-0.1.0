@@ -92,6 +92,12 @@ public final class SceneCapture {
     public static SceneCapture capture(ServerLevel level, SolarSystem solar, ServerSubLevelContainer container,
                                        Vector3d eye, Quaterniond rotation, int width, int height,
                                        double fovDegrees, long maxBytes) {
+        return capture(level, solar, container, eye, rotation, width, height, fovDegrees, maxBytes, true);
+    }
+
+    public static SceneCapture capture(ServerLevel level, SolarSystem solar, ServerSubLevelContainer container,
+                                       Vector3d eye, Quaterniond rotation, int width, int height,
+                                       double fovDegrees, long maxBytes, boolean opticalBand) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("Shutter must run on server thread");
         if (!Nadir.isSpace(level)) solar = null; // Never materialise or inspect an orbital system here.
         var view = new SceneView(eye, rotation, width, height, fovDegrees);
@@ -120,6 +126,7 @@ public final class SceneCapture {
         var sun = solar == null || container == null ? null : solar.sun(container);
         var sunlight = sun == null || sun.getMassTracker().isInvalid() ? null : Nadir.center(sun);
         var lighting = SceneLighting.capture(level, container, eye, sunlight, solar != null);
+        SurfaceExposure surface = null;
         Map<ServerSubLevel,SceneView.Pose> poses = new IdentityHashMap<>();
         for (var body : container == null ? List.<ServerSubLevel>of() : container.getAllSubLevels()) {
             if (body.isRemoved()) continue;
@@ -141,6 +148,8 @@ public final class SceneCapture {
                 var center = Celestial.center(body, body.logicalPose());
                 double side = planetary ? type.width() : type.side;
                 double distance = eye.distance(center);
+                if (planetary && opticalBand && sunlight != null)
+                    surface = SurfaceExposure.nearer(level, surface, body, type, pose, center, eye);
                 double optical = type.opticalWidth(side, distance);
                 if (type == Celestial.SUN) {
                     budget.add(448);
@@ -156,7 +165,8 @@ public final class SceneCapture {
                 }
                 if (sunlight != null && Atmosphere.hazeHeight(type, planetary) > 0) {
                     int start = fixed.size();
-                    PlanetOptics.atmosphere(view, pose, type, planetary, eye, center, sunlight, level.getGameTime(), fixed);
+                    PlanetOptics.atmosphere(view, pose, type, planetary, eye, center, sunlight, level.getGameTime(),
+                            planetary && opticalBand ? level.getThunderLevel(1) : 0, fixed);
                     budget.add(512L * (fixed.size() - start));
                 }
             }
@@ -213,6 +223,7 @@ public final class SceneCapture {
             rocks.add(new Rock(Fragments.shape(rock.type(), rock.id()), rock.pieces(), anchor,
                     new Quaterniond(rock.rotation()).normalize(), 1));
         }
+        if (surface != null) lighting = surface.capture(level, view, eye, lighting, fixed, budget);
         return new SceneCapture(view, fixed, volumes, rocks, budget.used, lighting);
     }
     private static int entityColor(Entity entity) {
