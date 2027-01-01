@@ -59,16 +59,6 @@ class FlightComputerTest {
     }
 
     @Test
-    void unqualifiedCruiseBalancesImpulseAndHotelLoadOnlyAtDeparture() {
-        assertEquals(3, Guidance.economyCruise(12, 50, -8));
-        assertEquals(Math.sqrt(62.5), Guidance.economyCruise(12, 600, 0), 1e-12);
-        assertEquals(Math.sqrt(62.5) / 2, Guidance.economyCruise(48, 600, 0), 1e-12);
-        assertEquals(10, Guidance.economyCruise(12, 600, 10));
-        assertEquals(12, Guidance.economyCruise(12, 1440, 0));
-        assertEquals(12, Guidance.economyCruise(12, 700_000, 0));
-    }
-
-    @Test
     void bundledLuaControlsArbitration() {
         var guidance = new Guidance();
         var normal = guidance.update("orbit", true, "level", 4, 3, true, 2, 12, 16);

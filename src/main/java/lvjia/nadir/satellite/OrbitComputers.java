@@ -183,6 +183,7 @@ public final class OrbitComputers implements ILuaAPI {
         double mass = a.body.getMassTracker().getMass();
         var plan = new java.util.LinkedHashMap<String, Object>();
         plan.put("maxAcceleration", Math.min(16, StationKeeping.MAX_FORCE / mass));
+        plan.put("maxCruiseSpeed", CruiseProfile.MAX_SPEED);
         plan.put("deltaV", flight.power.charge / (PowerBus.JOULES_PER_IMPULSE * mass));
         if (flight.mission.equals("rendezvous") || flight.mission.equals("waypoint"))
             plan.put("cruiseSpeed", flight.speed);
@@ -370,11 +371,12 @@ public final class OrbitComputers implements ILuaAPI {
         return v;
     }
 
-    private static double defaultCruise(SolarSystem.Contact self, Vector3d end, Vector3d endVelocity, double clearance) {
+    private static double defaultCruise(SolarSystem.Contact self, Vector3d end, Vector3d endVelocity,
+                                        double clearance, double charge) {
         var leg = end.sub(self.center(), new Vector3d());
         double range = leg.length();
         double along = leg.dot(self.velocity()) - (endVelocity == null ? 0 : leg.dot(endVelocity));
-        return Guidance.economyCruise(self.mass(), Math.max(0, range - clearance), range > 0 ? along / range : 0);
+        return CruiseProfile.automatic(self.mass(), Math.max(0, range - clearance), range > 0 ? along / range : 0, charge);
     }
 
     @LuaFunction(mainThread = true)
@@ -399,13 +401,13 @@ public final class OrbitComputers implements ILuaAPI {
                 var other = a.other(args.getString(1));
                 destination = other.id();
                 speed = args.optFiniteDouble(2, mode.equals("rendezvous") ? defaultCruise(self, other.center(),
-                        other.velocity(), self.radius() + other.radius() + 2) : 12);
+                        other.velocity(), self.radius() + other.radius() + 2, f.power.charge) : 12);
             }
             case "waypoint" -> {
                 command = vector(args, 1, 30000000);
-                speed = args.optFiniteDouble(4, defaultCruise(self, command, null, 0));
+                speed = args.optFiniteDouble(4, defaultCruise(self, command, null, 0, f.power.charge));
             }
-            case "velocity" -> command = vector(args, 1, 48);
+            case "velocity" -> command = vector(args, 1, CruiseProfile.MAX_SPEED);
             case "hold" -> {
                 command = Nadir.center(a.body);
                 mode = "waypoint";
@@ -419,8 +421,9 @@ public final class OrbitComputers implements ILuaAPI {
             }
             default -> throw new LuaException("Unknown flight mode");
         }
-        if ((destination != null || mode.equals("waypoint")) && (speed <= 0 || speed > 48))
-            throw new LuaException("Expected speed in (0,48]");
+        int limit = mode.equals("impact") ? CruiseProfile.LOCAL_CONTROL_LIMIT : CruiseProfile.MAX_SPEED;
+        if ((destination != null || mode.equals("waypoint")) && (speed <= 0 || speed > limit))
+            throw new LuaException("Expected speed in (0," + limit + "]");
         charge(f, 3);
         if (command != null) f.command.set(command);
         f.burnSeconds = duration;
