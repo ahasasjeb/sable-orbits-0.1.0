@@ -2,6 +2,7 @@ package lvjia.nadir.imaging;
 
 import lvjia.nadir.universe.StarCatalog;
 import lvjia.nadir.world.CloudLayer;
+import lvjia.nadir.world.weather.CloudFlash;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
@@ -31,6 +32,10 @@ public final class CameraFrame {
     @FunctionalInterface
     public interface Overlay {
         int sample(int face, double u, double v);
+    }
+    /** A fully closed optical sky also blocks telescope acquisition behind it. */
+    public record FlatOverlay(int argb) implements Overlay {
+        public int sample(int face, double u, double v) { return argb; }
     }
 
     /** Geometry in the immutable exposure. Opacity applies to each visible surface.
@@ -130,7 +135,8 @@ public final class CameraFrame {
         }
 
         // Invert the face UVs, then sample the same spherical field as weather.fsh.
-        int weather(int face, CloudLayer.View layer, double u, double v, double footprint, double light) {
+        int weather(int face, CloudLayer.View layer, double u, double v, double footprint, double light,
+                    CloudFlash.Face flash) {
             double a = 2 * u - 1, b = 2 * v - 1;
             double x = switch (face) { case 1 -> 1; case 2 -> -a; case 3 -> -1; default -> a; };
             double y = switch (face) { case 4 -> 1; case 5 -> -1; default -> -b; };
@@ -153,6 +159,14 @@ public final class CameraFrame {
             for (int shift = 0; shift <= 16; shift += 8) {
                 int channel = Math.min(255, (int) Math.round((argb >> shift & 255) * light));
                 result |= channel << shift;
+            }
+            if (flash != null) {
+                double f = flash.gain(x, y, z);
+                if (f > 0) {
+                    int r = result >> 16 & 255, g = result >> 8 & 255, b0 = result & 255;
+                    result = alpha << 24 | (int) Math.round(r + f * (220 - r)) << 16
+                            | (int) Math.round(g + f * (231 - g)) << 8 | (int) Math.round(b0 + f * (255 - b0));
+                }
             }
             return result;
         }
@@ -520,7 +534,8 @@ public final class CameraFrame {
         var localEye = cube.rotation.transformInverse(eye.sub(cube.center, new Vector3d()));
         boolean doubleSided = cube.opacity < 1 || cube.faces != ALL_FACES || Math.abs(localEye.x) <= cube.half.x
                 && Math.abs(localEye.y) <= cube.half.y && Math.abs(localEye.z) <= cube.half.z;
-        boolean transparent = cube.overlay != null || (cube.opacity < 1 && band != Band.DEPTH);
+        boolean transparent = (cube.overlay != null && !(cube.overlay instanceof FlatOverlay flat && flat.argb >>> 24 == 255))
+                || (cube.opacity < 1 && band != Band.DEPTH);
 
         Vector3d[] corners = new Vector3d[8];
         for (int i = 0; i < 8; i++) {
@@ -546,11 +561,14 @@ public final class CameraFrame {
         final Vector3d u, v, normal;
         final double plane, du, dv, light;
         final int solidColour;
+        final CloudFlash.Face flash;
         int left = width, right, top = height, bottom;
 
         Face(Cube cube, Vector3d[] corners, int index, boolean doubleSided) {
             this.cube = cube;
             this.index = index;
+            flash = band == Band.OPTICAL && cube.cloud != null && cube.cloud.storm() != null
+                    ? cube.cloud.storm().face(index) : null;
             int[] order = CORNERS[index];
             var start = corners[order[0]];
             u = corners[order[1]].sub(start, new Vector3d());
@@ -625,7 +643,7 @@ public final class CameraFrame {
                     } else if (cube.cloud != null) {
                         double footprint = footprint(t, a, b);
                         double brightness = band == Band.OPTICAL ? background.ambient + background.diffuse * light : 1;
-                        int argb = Weather.FIELD.weather(index, cube.cloud, a, b, footprint, brightness);
+                        int argb = Weather.FIELD.weather(index, cube.cloud, a, b, footprint, brightness, flash);
                         opacity *= (argb >>> 24) / 255f;
                         if (opacity == 0) continue;
                         colour = band == Band.OPTICAL ? argb & 0xffffff : shade(argb, light, false, 0, t, dx, dy);

@@ -5,6 +5,9 @@ import lvjia.nadir.Nadir;
 import lvjia.nadir.gravity.GravityFields;
 import lvjia.nadir.network.SystemSnapshot;
 import lvjia.nadir.universe.Celestial;
+import lvjia.nadir.world.weather.PlanetWeather;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -32,7 +35,7 @@ import java.util.Map;
 /** Position-dependent server daylight for faces that share the Overworld's clock. */
 @EventBusSubscriber(modid = Nadir.ID)
 public final class PlanetDaylight {
-    private record Sunlight(double cosine, double brightness) {}
+    private record Sunlight(Celestial type, double cosine, double brightness) {}
 
     private static final Map<UUID, Sunlight[]> SUNLIGHT = new HashMap<>();
     private static List<SystemSnapshot.Entry> previous = List.of();
@@ -69,7 +72,7 @@ public final class PlanetDaylight {
                 double radius = body.side() * .5;
                 double r2 = light.lengthSquared() - 2 * dot * radius + radius * radius;
                 double cosine = body == sun || r2 <= 0 ? 1 : (dot - radius) / Math.sqrt(r2);
-                samples[face.ordinal()] = new Sunlight(Math.clamp(cosine, -1, 1), exposure(r2));
+                samples[face.ordinal()] = new Sunlight(body.type(), Math.clamp(cosine, -1, 1), exposure(r2));
             }
             SUNLIGHT.put(body.id(), samples);
         }
@@ -93,13 +96,31 @@ public final class PlanetDaylight {
 
     public static int skyDarken(LevelReader reader, BlockPos pos) {
         Sunlight sun = sunlight(reader, pos);
-        if (sun == null) return reader.getSkyDarken();
-        // Level.updateSkyBrightness, using the actual Sun's elevation.
+        if (sun == null) {
+            return reader instanceof ServerLevel level && PlanetaryWorld.isSurface(level)
+                    ? clearDarken(level) : reader.getSkyDarken();
+        }
+        // This is the *outdoor* sky darkening; the light engine handles block occlusion.
         Level level = (Level) reader;
-        double rain = 1 - level.getRainLevel(1) * 5.0 / 16;
-        double thunder = 1 - level.getThunderLevel(1) * 5.0 / 16;
+        var allowed = skyWeather(level, sun.type, pos);
+        double rain = 1 - allowed.intensity() * 5.0 / 16;
+        double thunder = 1 - allowed.thunder() * 5.0 / 16;
         double daylight = sun.brightness * (0.5 + 2 * Math.clamp(sun.cosine, -0.25, 0.25));
         return (int) ((1 - daylight * rain * thunder) * 11);
+    }
+
+    private static int clearDarken(Level level) {
+        double cosine = Mth.cos(level.getTimeOfDay(1) * (float) Math.TAU);
+        return (int) ((.5 - 2 * Math.clamp(cosine, -.25, .25)) * 11);
+    }
+
+    private static PlanetWeather.Sample skyWeather(Level level, Celestial type, BlockPos plotPos) {
+        float rain = level.getRainLevel(1);
+        // No ray for brightness/pathfinding. Dry Earth biomes and unsupported atmospheres
+        // do not borrow another planet's storm; the colour of Venus's permanent haze is optical.
+        var kind = type == Celestial.EARTH && rain > 0 && !level.getBiomeManager().getBiome(plotPos).value().hasPrecipitation()
+                ? Biome.Precipitation.NONE : Biome.Precipitation.RAIN;
+        return PlanetWeather.climate(type, kind, rain, level.getThunderLevel(1));
     }
 
     public static float sensorAngle(Level level, BlockPos pos, float partial) {
@@ -110,9 +131,17 @@ public final class PlanetDaylight {
 
     public static boolean isDay(Level level, BlockPos pos) {
         var sun = sunlight(level, pos);
-        if (sun == null) return level.isDay();
-        // A dim noon in the outer system still counts as daytime.
-        return sun.cosine > 0 && !level.isThundering();
+        if (sun != null) return sun.cosine > 0 && skyWeather(level, sun.type, pos).thunder() <= .9f;
+        if (!PlanetaryWorld.isSurface(level) || !(level instanceof ServerLevel)) return level.isDay();
+        // Beds and mobs may be queried in physical world coordinates, not in plot storage.
+        var at = PlanetAtlas.near(level, pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5);
+        if (at == null) return clearDarken(level) < 4;
+        var c = at.body().getPlot().getCenterBlock();
+        var p = at.local();
+        var plotPos = BlockPos.containing(c.getX() + .5 + p.x, c.getY() + .5 + p.y, c.getZ() + .5 + p.z);
+        sun = sunlight(level, plotPos);
+        return sun != null ? sun.cosine > 0 && skyWeather(level, sun.type, plotPos).thunder() <= .9f
+                : clearDarken(level) < 4;
     }
 
     @SubscribeEvent

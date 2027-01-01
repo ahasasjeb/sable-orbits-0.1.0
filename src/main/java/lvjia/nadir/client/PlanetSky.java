@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import lvjia.nadir.network.SystemSnapshot.Entry;
 import lvjia.nadir.universe.Celestial;
 import lvjia.nadir.world.Atmosphere;
+import lvjia.nadir.world.CloudLayer;
 import lvjia.nadir.world.EarthClouds;
 import lvjia.nadir.world.PlanetAtlas;
 import lvjia.nadir.world.PlanetDaylight;
@@ -31,6 +32,8 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
     private final Quaternionf cloudRotation = new Quaternionf();
     private final Vector3d cloudEye = new Vector3d();
     private int cloudFace = -1;
+    private final SurfaceWeatherRenderer weather = new SurfaceWeatherRenderer();
+    private float directSky = 1, flash;
     private final Vector3d light = new Vector3d();
     private List<Entry> bodies = List.of();
     private Entry nearest;
@@ -56,7 +59,7 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
     float galaxyVisibility() {
         float clear = 1 - opacity();
         // Skyglow extinguishes starlight faster than it obscures the Sun.
-        return transmission * Mth.lerp(daylight, clear, clear * clear * clear);
+        return directSky * transmission * Mth.lerp(daylight, clear, clear * clear * clear);
     }
 
     public Quaternionf sunriseRotation() {
@@ -67,7 +70,9 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
         cloudFace = -1;
         bodies = List.of();
         nearest = null;
-        exposure = 1;
+        exposure = directSky = 1;
+        flash = 0;
+        weather.clear();
     }
 
     // Called before the fog pass. Camera.setup has already selected an entity,
@@ -109,6 +114,9 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
         if (local != null && local.planet().id().equals(nearest.id())) {
             height = local.altitude();
         }
+        weather.update(level, local != null && local.planet().id().equals(nearest.id()) ? local : null, partial);
+        flash = weather.localFlash(level);
+        directSky = (float) CloudLayer.directSky(nearest.type(), nearest.mass() > 0, height);
         // Stretch the optical height to clear Earth's procedural hills.
         air = nearest.type() == Celestial.EARTH ? Atmosphere.atAltitude(Celestial.EARTH, height * 55)
                 : Atmosphere.terrain(nearest.type(), height);
@@ -128,9 +136,13 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
     }
 
     public Vec3 atmosphere(Vec3 color) {
-        if (nearest.type() == Celestial.EARTH) return color.scale(exposure * opacity());
+        if (nearest.type() == Celestial.EARTH) {
+            Vec3 sky = color.scale(exposure * opacity());
+            return flash > 0 ? sky.lerp(Vec3.fromRGB24(0xdce7ff), .4 * flash) : sky;
+        }
         double brightness = (0.04 + 0.96 * daylight) * exposure;
-        return Vec3.fromRGB24(air.skyColor()).scale(Math.max(deepLight, brightness));
+        Vec3 sky = Vec3.fromRGB24(air.skyColor()).scale(Math.max(deepLight, brightness));
+        return flash > 0 ? sky.lerp(Vec3.fromRGB24(0xdce7ff), .4 * flash) : sky;
     }
 
     @Override
@@ -156,7 +168,7 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
         if (orbit()) return null;
         float[] glow = super.getSunriseColor(time, partial);
         if (glow != null && active()) {
-            glow[3] *= opacity() * transmission;
+            glow[3] *= opacity() * transmission * directSky;
             if (nearest.type() == Celestial.MARS) {
                 glow[0] = 0.3f;
                 glow[1] = 0.62f;
@@ -168,7 +180,7 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
 
     public void draw(ClientLevel level, float partial, Camera camera, Matrix4f view, Matrix4f projection) {
         Quaternionf billboard = camera.rotation();
-        float weather = active() && nearest.type() == Celestial.EARTH ? 1 - level.getRainLevel(partial) * opacity() : 1;
+        float visibility = directSky * (active() ? 1 - weather.rain(level.getRainLevel(partial)) * opacity() : 1);
         float stars = active() ? Mth.lerp(opacity(), transmission, level.getStarBrightness(partial) * 2) : 0;
         Vec3 eye = SpaceRenderer.orbitalEye(level, camera.getPosition());
         cloudFace = -1;
@@ -191,7 +203,7 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
                 cloudRotation.premul(nearest.rotation());
             }
         }
-        SpaceRenderer.drawSky(level, view, projection, eye, billboard, bodies, transmission * weather, stars * weather, partial);
+        SpaceRenderer.drawSky(level, view, projection, eye, billboard, bodies, transmission * visibility, stars * visibility, partial);
     }
 
     public boolean localClouds() { return cloudFace >= 0; }
@@ -224,12 +236,27 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
     @Override
     public boolean renderSnowAndRain(ClientLevel level, int ticks, float partial, LightTexture light,
                                      double x, double y, double z) {
-        return active();
+        weather.draw(level, partial, x, y, z, .38f + .62f * daylight * exposure);
+        // Also suppress native global-Y weather while waiting for the first snapshot.
+        return true;
     }
 
     @Override
     public boolean tickRain(ClientLevel level, int ticks, Camera camera) {
-        return active();
+        weather.sound(level, ticks, camera);
+        return true;
+    }
+
+    /** Used only at vanilla *visual* call sites. Never feed a filtered value back into the
+     * shared weather clock: two players can observe two different planets at once. */
+    public static float visualRain(ClientLevel level, float vanilla) {
+        return level.effects() instanceof PlanetSky sky ? sky.weather.rain(vanilla)
+                : level.effects() instanceof SpaceRenderer ? 0 : vanilla;
+    }
+
+    public static float visualThunder(ClientLevel level, float vanilla) {
+        return level.effects() instanceof PlanetSky sky ? sky.weather.thunder(vanilla)
+                : level.effects() instanceof SpaceRenderer ? 0 : vanilla;
     }
 
     @Override

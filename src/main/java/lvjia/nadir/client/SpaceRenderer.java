@@ -248,6 +248,16 @@ public final class SpaceRenderer extends DimensionSpecialEffects {
         colors.add(0.43f * reflected, 0.49f * reflected, 0.56f * reflected);
     }
 
+    // A pure orbital dimension has no local precipitation (even if the Overworld's
+    // command clock is wet). Only planetary terrain supplies surface weather.
+    @Override
+    public boolean renderSnowAndRain(ClientLevel level, int ticks, float partial, LightTexture light, double x, double y, double z) {
+        return true;
+    }
+
+    @Override
+    public boolean tickRain(ClientLevel level, int ticks, Camera camera) { return true; }
+
     @Override
     public boolean renderSky(ClientLevel level, int ticks, float partial, Matrix4f view, Camera camera,
                              Matrix4f projection, boolean foggy, Runnable setupFog) {

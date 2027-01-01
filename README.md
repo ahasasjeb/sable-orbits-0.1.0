@@ -9,6 +9,8 @@ Minecraft Java 1.21.1 · NeoForge 21.1.265 起（21.1 系列）· Sable 2.0.6 ·
 
 地球每面宽 **127 格**，地形可额外向外延伸 18 格。创建时使用存档种子和原版主世界生成器，截取六片相邻地形，保留原版方块状态、矿脉、群系、植被和结构。村庄等结构取决于种子和「生成结构」选项，靠近切片边界的地形、树冠和建筑可能被截断。种子 `2579` 的出生面有平原村庄。出生面与 Sable 的本地竖直方向一致，适合种植、安放床和使用流水。其他五面的流体保持静态，沙砾和沙子会朝星心方向逐格下落。
 
+原版 `/weather` 可控制[六面太阳系的天气](docs/weather.md)，但不能改写天体的气候。比如 `/weather thunder` 能让平原下雷雨、雪原飘雪、木星出现云内闪电，却不会让月球下雨；`/weather clear` 也清不掉金星的硫酸云。
+
 其他天体的地貌按种子和天体分别生成。月球和水星有撞击坑，火星有峡谷和极冠，金星、木卫一有火山岩地貌，冰质卫星有冰脊与裂谷。向星心挖掘可看到按半径分层的内部。月球有岩幔和含铁核心，木卫二的冰下海洋覆盖岩幔，木卫三还夹有高压冰层。土卫六采用冰中夹水囊的模型。地层厚度按方块取整，未探明的内部结构采用推测模型。[月球](https://science.nasa.gov/moon/composition/) · [木卫二](https://science.nasa.gov/earth/oceans/interior-of-europa/) · [木卫三](https://science.nasa.gov/asset/hubble/ganymede-interior/) · [土卫六](https://www.jpl.nasa.gov/news/nasa-study-suggests-saturns-moon-titan-may-not-have-global-ocean/) · [天王星卫星](https://science.nasa.gov/photojournal/major-moons-of-uranus/)
 
 每颗星球由一个 Sable 刚体承载，六面共用同一批方块。沿地表直走到棱边，重力、视角和前进方向会随棱边转动。可以沿棱搭建、从侧面挖出贯通隧道，也可以飞离星球，在太空看它公转和自转。开启作弊后可用以下命令体验。

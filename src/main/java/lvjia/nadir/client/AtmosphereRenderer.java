@@ -13,6 +13,8 @@ import lvjia.nadir.world.Atmosphere;
 import lvjia.nadir.world.CloudLayer;
 import lvjia.nadir.world.EarthClouds;
 import lvjia.nadir.world.PlanetAtlas;
+import lvjia.nadir.world.PlanetaryWorld;
+import lvjia.nadir.world.weather.PlanetWeather;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
@@ -68,7 +70,12 @@ final class AtmosphereRenderer {
         eye = body.rotation().transformInverse(new Vector3d(lens.eye.x, lens.eye.y, lens.eye.z).sub(body.center()));
         light = body.rotation().transformInverse(sun.sub(body.center(), new Vector3d()).normalize().get(new Vector3f()));
         localSun = (float) PlanetAtlas.up(eye).dot(light.x, light.y, light.z);
-        layers = CloudLayer.visible(body.type(), terrain, eye, tick);
+        var client = Minecraft.getInstance();
+        // Orbital-only charts do not have surface storms. Use the unfiltered shared
+        // clock, not the observer's rain state (another planet may be sunny).
+        float thunder = client.level != null && PlanetaryWorld.isSurface(client.level)
+                && !client.options.hideLightningFlash().get() ? client.level.getThunderLevel((float) (tick - Math.floor(tick))) : 0;
+        layers = CloudLayer.visible(body.type(), terrain, eye, tick, thunder);
     }
 
     static void draw(List<AtmosphereRenderer> skies, SkyProjection lens, Vector3d sun, boolean tracked) {
@@ -99,9 +106,32 @@ final class AtmosphereRenderer {
     private static void decks(List<AtmosphereRenderer> skies, boolean opaque) {
         RenderSystem.depthMask(opaque);
         var mesh = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        // Keep the existing single batch unless an actual visible face has a pulse.
+        // Flushing *in order* also preserves blending when crossing a cloud deck.
         for (var sky : skies) for (var layer : sky.layers) {
-            if (layer.earth() == null && (layer.opacity() == 1) == opaque) sky.cloud(mesh, layer);
+            if (layer.earth() != null || (layer.opacity() == 1) != opaque) continue;
+            for (int face = 0; face < 6; face++) {
+                if ((layer.faces() & 1 << face) == 0) continue;
+                var flash = layer.storm() == null ? null : layer.storm().face(face);
+                if (flash != null) {
+                    flush(mesh);
+                    shader.safeGetUniform("CloudFlash").set((float) flash.x(), (float) flash.y(),
+                            (float) flash.z(), flash.strength());
+                    shader.safeGetUniform("FlashInvRadius2").set((float) (1 / (PlanetWeather.FLASH_RADIUS * PlanetWeather.FLASH_RADIUS)));
+                    mesh = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+                }
+                sky.cloudFace(mesh, layer, face);
+                if (flash != null) {
+                    flush(mesh);
+                    shader.safeGetUniform("CloudFlash").set(0f, 0f, 0f, 0f);
+                    mesh = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+                }
+            }
         }
+        flush(mesh);
+    }
+
+    private static void flush(BufferBuilder mesh) {
         var data = mesh.build();
         if (data != null) BufferUploader.drawWithShader(data);
     }
@@ -137,20 +167,17 @@ final class AtmosphereRenderer {
         BufferUploader.drawWithShader(mesh.buildOrThrow());
     }
 
-    private void cloud(BufferBuilder mesh, CloudLayer.View layer) {
+    private void cloudFace(BufferBuilder mesh, CloudLayer.View layer, int face) {
         float radius = (float) layer.radius();
-        for (int face = 0; face < 6; face++) {
-            if ((layer.faces() & 1 << face) == 0) continue;
-            // Looking up from below a cloud, use local daylight across the
-            // entire sky instead of showing the unlit walls beyond the horizon.
-            float cosine = layer.faces() == 0x3f ? localSun : SpaceRenderer.NORMALS[face].dot(light);
-            float sun = .25f + .75f * Math.max(0, cosine);
-            for (int corner : SpaceRenderer.CORNERS[face]) {
-                int x = corner & 1, y = (corner >> 1) & 1, z = corner >> 2;
-                mesh.addVertex(transform, (2 * x - 1) * radius, (2 * y - 1) * radius, (2 * z - 1) * radius)
-                        .setUv(layer.phase(), layer.row() + sun * .5f)
-                        .setColor((float) x, y, z, layer.opacity());
-            }
+        // Looking up from below a cloud, use local daylight across the
+        // entire sky instead of showing the unlit walls beyond the horizon.
+        float cosine = layer.faces() == 0x3f ? localSun : SpaceRenderer.NORMALS[face].dot(light);
+        float sun = .25f + .75f * Math.max(0, cosine);
+        for (int corner : SpaceRenderer.CORNERS[face]) {
+            int x = corner & 1, y = (corner >> 1) & 1, z = corner >> 2;
+            mesh.addVertex(transform, (2 * x - 1) * radius, (2 * y - 1) * radius, (2 * z - 1) * radius)
+                    .setUv(layer.phase(), layer.row() + sun * .5f)
+                    .setColor((float) x, y, z, layer.opacity());
         }
     }
 

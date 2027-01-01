@@ -1,0 +1,45 @@
+// Usage and optional two-version restart check: see README.md in this directory.
+allprojects {
+    def fixture = initscript.sourceFile.parentFile
+    def scenario = project.findProperty('weatherCase') ?: 'planetary'
+    if (!(scenario in ['planetary', 'ordinary', 'prepare', 'resume'])) throw new GradleException("Invalid weatherCase: $scenario")
+    def existing = project.findProperty('weatherGameDir')
+    if ((scenario in ['prepare', 'resume']) != (existing != null)) {
+        throw new GradleException('Provide a dedicated -PweatherGameDir for prepare/resume only')
+    }
+    layout.buildDirectory = "build/weather-test-${scenario}"
+    afterEvaluate {
+        sourceSets.main.java.srcDir new File(fixture, scenario == 'prepare' ? 'legacy' : 'java')
+        def game = existing ? project.file(existing) : layout.buildDirectory.dir("world-" + UUID.randomUUID()).get().asFile
+        neoForge.runs.server.gameDirectory.set(game)
+        neoForge.runs.server.jvmArgument '-Xmx3G'
+        neoForge.runs.server.systemProperty 'nadir.weatherCase', scenario
+        if (project.hasProperty('weatherPhotos')) neoForge.runs.server.systemProperty 'nadir.weatherPhotos', project.file(project.property('weatherPhotos')).absolutePath
+        def cleanup = existing ? null : tasks.register('cleanWeatherTestWorld', Delete) { delete game }
+        tasks.named('runServer').configure {
+            doFirst {
+                if (scenario == 'resume' && !new File(game, 'world/level.dat').isFile()) {
+                    throw new GradleException('No previous save to resume')
+                }
+                if (scenario != 'resume') {
+                    if (game.exists() && game.listFiles().length != 0) throw new GradleException('Refusing to overwrite a non-empty weather test directory')
+                    new File(game, 'config').mkdirs()
+                    new File(game, 'config/fml.toml').text = 'versionCheck=false\nmaxThreads=4\n'
+                    new File(game, 'server.properties').text = """level-type=${scenario == 'ordinary' ? 'minecraft:flat' : 'sable_orbits:planetary'}
+level-seed=12619
+server-ip=127.0.0.1
+server-port=0
+view-distance=3
+simulation-distance=3
+max-tick-time=180000
+sync-chunk-writes=false
+"""
+                }
+            }
+            doLast {
+                if (!new File(game, 'logs/latest.log').text.contains('WEATHER_VERIFIED ' + scenario)) throw new GradleException("Weather check did not complete: $scenario")
+            }
+            if (cleanup) finalizedBy cleanup
+        }
+    }
+}
