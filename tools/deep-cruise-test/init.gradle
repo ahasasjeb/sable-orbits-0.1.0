@@ -1,0 +1,45 @@
+allprojects {
+    layout.buildDirectory = 'build/deep-cruise-test'
+    afterEvaluate {
+        if (!project.hasProperty('cc')) throw new GradleException('Cruise test needs -Pcc')
+        sourceSets.main.java.srcDir 'tools/deep-cruise-test/java'
+        // Reuse only the deploy-and-boot helper; don't start unrelated scenario subscribers.
+        sourceSets.main.java.srcDir 'tools/jupiter-test/java'
+        sourceSets.main.java.exclude '**/JupiterFlybys.java', '**/CruiseComparison.java'
+        if (project.hasProperty('deepVacuum')) {
+            // Disposable seed: no player-built stationary terrain exists in interplanetary space.
+            sourceSets.main.resources.srcDir 'tools/deep-cruise-test/pristine-vacuum'
+        }
+        neoForge.runs.server.systemProperty 'nadir.deep.pristineVacuum', project.hasProperty('deepVacuum').toString()
+        def game = layout.buildDirectory.dir('world-' + UUID.randomUUID())
+        neoForge.runs.server.gameDirectory.set(game)
+        neoForge.runs.server.jvmArgument '-Xmx2G'
+        neoForge.runs.server.jvmArgument '-XX:ActiveProcessorCount=3'
+        neoForge.runs.server.systemProperty 'nadir.deep.contactsOnly', project.hasProperty('deepContact').toString()
+        neoForge.runs.server.systemProperty 'nadir.deep.baseline', project.hasProperty('deepBaseline').toString()
+        neoForge.runs.server.systemProperty 'nadir.deep.pluto', project.hasProperty('deepPluto').toString()
+        def cleanWorld = tasks.register('cleanDeepCruiseTestWorld', Delete) { delete game }
+        tasks.named('runServer').configure {
+            finalizedBy cleanWorld
+            doFirst {
+                def dir = game.get().asFile
+                new File(dir,'config').mkdirs()
+                new File(dir,'config/fml.toml').text = 'versionCheck=false\nmaxThreads=3\n'
+                new File(dir,'server.properties').text = '''level-type=sable_orbits:planetary
+level-seed=12619
+server-ip=127.0.0.1
+server-port=0
+view-distance=3
+simulation-distance=3
+max-tick-time=180000
+sync-chunk-writes=false
+'''
+            }
+            doLast {
+                if (!new File(game.get().asFile, 'logs/latest.log').text.contains('DEEP_CRUISE_VERIFIED')) {
+                    throw new GradleException('Deep cruise server verification did not finish')
+                }
+            }
+        }
+    }
+}

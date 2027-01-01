@@ -45,6 +45,7 @@ public final class SolarSystem {
     private final Map<Celestial, UUID> named = new EnumMap<>(Celestial.class);
     private final Map<UUID, SystemSnapshot> frozenViewers = new HashMap<>();
     private final BeltData belt;
+    final SatelliteContactGuard fastContacts = new SatelliteContactGuard();
     // One ordered snapshot of the active bodies per sensor sweep. Never cache
     // dormant belt contacts here: they are sampled directly from BeltData.
     private final Map<UUID, Contact> contacts = new LinkedHashMap<>();
@@ -146,6 +147,8 @@ public final class SolarSystem {
             plot.sableOrbits$motion(state);
         }
         state.kick(impulse, mass);
+        // Record the world-space pending kick before Gravity.apply converts it to plot axes.
+        fastContacts.record(body, impulse, mass, pipeline, computer(body.getUniqueId()) != null);
     }
 
     public void correctRounding(ServerSubLevelContainer container, double dt) {
@@ -180,6 +183,8 @@ public final class SolarSystem {
                 }
             }
         }
+        // Finish confirmed contacts after recording the elapsed drift, not before integrating it.
+        fastContacts.afterStep(pipeline);
     }
 
     public ServerSubLevel sun(ServerSubLevelContainer container) {
@@ -319,23 +324,21 @@ public final class SolarSystem {
         if (sun != null && !sun.getMassTracker().isInvalid()) belt.advance(level.getGameTime(), Nadir.center(sun), sun.getMassTracker().getMass());
         Vector3d anchor = new Vector3d();
         var craft = find(container, SATELLITE);
-        Vector3d observer = craft == null || craft.getMassTracker().isInvalid() || !OrbitalSpace.active(craft)
-                ? null : Nadir.center(craft);
-        List<Vector3d> observers = new ArrayList<>();
-        if (observer != null) observers.add(observer);
+        List<BeltObserver> observers = new ArrayList<>();
+        addObserver(observers, craft, pipeline);
         for (var player : level.players()) {
-            if (PlanetaryWorld.inOrbit(player)) observers.add(new Vector3d(player.getX(),
-                    player.getY() + OrbitalSpace.offset(player), player.getZ()));
+            if (PlanetaryWorld.inOrbit(player)) observers.add(new BeltObserver(new Vector3d(player.getX(),
+                    player.getY() + OrbitalSpace.offset(player), player.getZ()), null));
         }
         for (var id : users.craft.keySet()) {
-            if (container.getSubLevel(id) instanceof ServerSubLevel active && !active.isRemoved()
-                    && !active.getMassTracker().isInvalid()) observers.add(Nadir.center(active));
+            if (container.getSubLevel(id) instanceof ServerSubLevel active)
+                addObserver(observers, active, pipeline);
         }
         var sleeping = belt.dormant.values().iterator();
         while (!observers.isEmpty() && sleeping.hasNext()) {
             BeltData.Rock rock = sleeping.next();
             rock.anchor(anchor);
-            if (!nearby(observers, anchor, WAKE_DISTANCE)) continue;
+            if (!nearby(observers, anchor, rock.velocity(), WAKE_DISTANCE)) continue;
             int free = container.getOccupancy().nextClearBit(0);
             int side = 1 << container.getLogSideLength();
             if (free >= side * side) break;
@@ -371,14 +374,14 @@ public final class SolarSystem {
             }
             Pose3d pose = body.logicalPose();
             Vector3d center = Celestial.center(body, pose);
-            if (nearby(observers, center, SLEEP_DISTANCE)) continue;
+            Vector3d velocity = OrbitalSpace.velocity(body, pipeline, new Vector3d());
+            if (nearby(observers, center, velocity, SLEEP_DISTANCE)) continue;
             var tickets = container.getAllTickets().get(id);
             if (tickets == null || tickets.tickets().size() > 1) continue;
             long pieces = FragmentPieces.mask(body, type);
             if (pieces == 0 || !canSleep(body, type, pieces)) continue;
             Vector3d position = Nadir.center(body);
             Vector3d offset = pose.orientation().transformInverse(center.sub(position));
-            Vector3d velocity = OrbitalSpace.velocity(body, pipeline, new Vector3d());
             Vector3d spin = pipeline.getAngularVelocity(body, new Vector3d());
             belt.putDormant(new BeltData.Rock(id, type, position, velocity, new Quaterniond(pose.orientation()),
                     spin, offset, pieces));
@@ -389,9 +392,15 @@ public final class SolarSystem {
         }
     }
 
-    private static boolean nearby(List<Vector3d> observers, Vector3d position, double distanceSquared) {
+    private static void addObserver(List<BeltObserver> observers, ServerSubLevel body, PhysicsPipeline pipeline) {
+        if (body == null || body.isRemoved() || body.getMassTracker().isInvalid() || !OrbitalSpace.active(body)) return;
+        var motion = OrbitalSpace.velocity(body, pipeline, new Vector3d());
+        observers.add(new BeltObserver(Nadir.center(body), motion));
+    }
+
+    private static boolean nearby(List<BeltObserver> observers, Vector3d position, Vector3d velocity, double distanceSquared) {
         for (int i = 0; i < observers.size(); i++)
-            if (observers.get(i).distanceSquared(position) <= distanceSquared) return true;
+            if (observers.get(i).near(position, velocity, distanceSquared)) return true;
         return false;
     }
 

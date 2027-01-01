@@ -144,16 +144,16 @@ rom/programs/orbits/ground change-me download 1 earth.png
 | `orbit.panels()` | 自制卫星返回 left 和 right 两块板的 pitch、tilt 及 automatic=false。自然卫星返回 automatic=true |
 | `orbit.panel("left", pitch, tilt)` | 仅用于自制卫星。left、right、both 分别选择机身局部 −X、+X 或两块板。俯仰角 pitch 为 −180° 至 180°，倾角 tilt 为 −90° 至 90°，省略时取 0° |
 | `orbit.panel("both", "sun")` | 按当前姿态和各自的支点对准太阳一次。持续追日可运行 `rom/programs/orbits/solar` |
-| `orbit.plan()` | maxAcceleration 是当前质量下的最大加速度，deltaV 是剩余电量全部用于电推时的理想速度增量。会合或航点任务另有本航段的巡航设定 cruiseSpeed。已有轨道时还返回目标 UUID、近远心距 periapsis / apoapsis、参考半径 referenceRadius、实际半径减参考半径 radialError 和参考周期 period（秒） |
+| `orbit.plan()` | maxCruiseSpeed 是可指定的最高巡航速度，maxAcceleration 是当前质量下的最大加速度，deltaV 是剩余电量全部用于电推时的理想速度增量。会合或航点任务另有本航段的巡航设定 cruiseSpeed。已有轨道时还返回目标 UUID、近远心距 periapsis / apoapsis、参考半径 referenceRadius、实际半径减参考半径 radialError 和参考周期 period（秒） |
 | `orbit.relative(name)` | 相对位置 delta、相对速度 velocity、距离 distance、接近速度 closingSpeed、视线可达 visible。closestTime 和 closestDistance 按当前相对速度预测未来 120 秒内最近接近的秒数和距离 |
 | `orbit.history()` | 飞行记录仪，每秒一行，保存最近两分钟的位置、速度、质量、太阳辐照度、任务、喷口和避障状态，重启清空 |
 | `orbit.scan(range=512, offset=0)` | 每页最多 64 个目标，含休眠小行星与加载中的玩家刚体。下一页将 offset 增加 64 |
 | `orbit.inspect(name)` | 返回目标的 id、type、position、velocity、mass、radius 和 distance。具有六面地表的天体还提供 surfaceGravity（地球重力倍数）、gravityRange（格）和 escapeSpeed（当前位置相对该天体的逃逸速度，格/秒）。`surface` 返回最近面的 `face`、面宽 `width`、垂直格距 `kmPerBlock`、距参考面的 `altitudeKm`、介质 `layer`、压力 `pressureBar` 和相对地球海平面密度 `relativeDensity`。`j2000` 包含参考轨道的半长轴（公里）、偏心率、倾角和周期（天）。opticalCenter 为几何参考中心，camera 包含同一游戏刻的 tick、eye、forward、up、right、spin |
 | `orbit.setOrbit(name, a, phase=0, inclination=0, node=0, e=0.012)` | 半长轴允许小数，最大 8192 轨道格，偏心率须满足 0 < e ≤ 0.85，近心点须留出空间。倾角 180 度可逆行 |
-| `orbit.fly("rendezvous", name [, speed])` | 接近并匹配目标速度，在包围球外留出余量。省略速度时按质量、航程和当前接近速度选取经济巡航 |
-| `orbit.fly("impact", name, speed=12)` | 持续追击目标，忽略对该目标的避障。其他障碍仍会触发修正。可指定另一个刚体的 UUID |
-| `orbit.fly("waypoint", x,y,z [, speed])` | 前往世界坐标并刹停，采用同样的经济巡航。显式巡航速度范围仍为 (0, 48] |
-| `orbit.fly("velocity", x,y,z)` | 跟随世界速度向量，模长最大 48 |
+| `orbit.fly("rendezvous", name [, speed])` | 接近并匹配目标速度，在包围球外留出余量。可指定 (0, 2048] 格/秒的巡航速度；省略时就近采用经济巡航，深空航段按距离和电量提速 |
+| `orbit.fly("impact", name, speed=12)` | 速度范围仍为 (0, 48] 格/秒。持续追击目标，忽略对该目标的避障。其他障碍仍会触发修正。可指定另一个刚体的 UUID |
+| `orbit.fly("waypoint", x,y,z [, speed])` | 前往全局轨道坐标并刹停，巡航速度与会合使用同一套规则 |
+| `orbit.fly("velocity", x,y,z)` | 跟随全局轨道速度向量，模长最大 2048 |
 | `orbit.fly("burn", fx,fy,fz, seconds)` | 施加有界世界推力 0.05 至 60 秒，结束回到已设轨道 |
 | `orbit.fly("localBurn", fx,fy,fz, seconds)` | 与 burn 相同，改用机身局部坐标。沿 +Z 施力会点燃正面喷口 |
 | `orbit.fly("hold")`、`orbit.fly("coast")`、`orbit.fly("orbit")` | 定点、滑行、恢复绕轨。滑行时避障仍可介入 |
@@ -176,9 +176,27 @@ rom/programs/orbits/ground change-me download 1 earth.png
 
 为保护服务器，最多同时保留 64 个待处理或正在处理的曝光，冻结快照预算单张 32 MiB、全服 128 MiB。超限会明确报错，不扣电、不降分辨率，也不会改到另一个时刻再拍。每颗卫星保留最近 4 个已处理的编号，全服成片缓存最多 128 个编号、160 MiB PNG，先淘汰最早完成的；淘汰后不能再下载，但最新的可打印预览单独随存档保存。重要原图请及时存盘。
 
-### 在木星附近无动力飞掠
+### 直飞深空天体
 
-默认 `rendezvous` 和 `waypoint` 在下达命令时选一次巡航设定：短航段可以慢至 3 格/秒，长途仍可达 12 格/秒；末段照常按实际制动力刹车。飞控按简化的起停预算同时考虑加速、刹车（约 `2 × 0.6 × 质量 × 速度` J）和在途待机（约 `1.5 × 航程 / 速度` J），而不为“省电”一味放慢。已经朝目标移动时，在上述区间内也不会仅为经济巡航主动降低设定值。会合使用相对目标的速度和扣除两侧包围球及停靠间隔的航程。显式传入速度可覆盖此策略；这些都是主动导航的设定，不会限制自由飞掠的实际速度。
+在卫星上运行以下 Lua 命令即可直飞冥王星，无需沿途保持无线连接：
+
+```lua
+orbit.fly("rendezvous", "pluto")       -- 自动选速；只需下令一次
+print(orbit.plan().cruiseSpeed)        -- 本航段设定值，不是实际速度
+-- 若要自己选择速度，改用 orbit.fly("rendezvous", "pluto", 2048)
+```
+
+飞控不会传送卫星或加快天体时钟。它靠自身推力加速，追踪移动中的目标并在末段制动。`waypoint` 与 `rendezvous` 都只在下令时选一次巡航速度；会合速度相对目标计算。
+
+- **本地飞行**：余程不超过 8192 格时保持 3～12 格/秒的经济巡航，综合质量、距离、当前接近速度和待机耗电。
+- **深空飞行**：每多 3600 格，自动巡航设定在本地值上增加 1 格/秒；若已朝目标飞得更快，可沿用当前接近速度。额外提速按起步和刹停的理想推进预算估算，最多使用出发电量的 80%，不会超过 2048 格/秒。这优先缩短长途航程，既不是严格的最省电解，也不保证一小时内到达。光照、修正和待机都会改变实际用电。
+- **手动选速**：显式传入速度可覆盖自动预算，但不能凭空增加推力或电量。2048 格/秒是导航指令上限，不是引力飞掠的物理限速。航电始终按工作时间耗电，电推只按实际交付的冲量计费：加速、制动、转向都耗电，匀速无动力滑行不会因速度高而额外扣电。
+
+**高速接近保护**：飞控结合相对位置、速度、刚体外形范围和当前质量允许的制动力，提前降低相向高速航段的目标速度；减速仍通过原来的有限推力与电池完成，不会在附近直接钳制实际速度。高速卫星在接近已加载的 Sable 刚体（包括有实体方块的天体）时，额外扫掠下一物理子步内的实体碰撞形状；没有实际预测接触时不产生碰撞响应。自由飞掠及断电状态不获得免费推进。该保护并非通用的精确连续刚体求解器（转动采用有界近似），也不覆盖普通世界静态方块、实体或仅用于渲染的气态云层；请为高速飞行预留足够净空和电量。
+
+长途卫星仍保留必要的区块与计算机加载。深空飞行速度提高并不会消除沿途生成空区块带来的磁盘和服务端负担，大跨度航线请留意存档空间。
+
+### 在木星附近无动力飞掠
 
 先让卫星进入从木星侧面掠过、有足够净空的航线，再在星载电脑关闭推进。不要用一直指向木星的会合命令来代替飞掠。下面的读数只做观测，不控制卫星：
 

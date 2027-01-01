@@ -199,6 +199,7 @@ public final class Satellite extends SavedData {
     public final SatelliteCamera camera = new SatelliteCamera();
     SolarTracking.Panels panels = SolarTracking.REST;
     final Proximity proximity = new Proximity();
+    private final CruiseApproach cruiseApproach = new CruiseApproach();
     final Vector3d command = new Vector3d(), pointing = new Vector3d(), lastForce = new Vector3d();
     final Vector3d acceleration = new Vector3d();
     private SolarSystem.Contact pursuit;
@@ -309,6 +310,7 @@ public final class Satellite extends SavedData {
         order = program.update(mission, evade, attitude, proximity.clearance, proximity.eta,
                 destination == null || other != null, range, speed, Math.min(16, StationKeeping.MAX_FORCE / self.mass()));
         mission = order.mode();
+        cruiseApproach.sample(system, self, other, mission, command, speed);
         if (other == null) destination = null;
     }
 
@@ -377,6 +379,7 @@ public final class Satellite extends SavedData {
                 } else if (order.mode().equals("velocity")) scratch.set(command);
                 else scratch.set(command).sub(center);
                 if (!order.mode().equals("velocity") && scratch.lengthSquared() > 1e-12) scratch.normalize(order.speed());
+                cruiseApproach.limit(scratch, other == null ? null : other.velocity());
                 force.set(scratch).sub(velocity).mul(2).sub(gravity).mul(mass);
             }
         }

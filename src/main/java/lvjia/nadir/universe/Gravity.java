@@ -86,6 +86,7 @@ public final class Gravity {
         } else {
             build(nodes).distribute();
         }
+        if (solar != null) solar.fastContacts.begin(solar.hasSatellites());
         for (Node node : nodes) {
             if (node.satellite)
                 solar.guide(node.body, node.center, node.mass, node.impulse, pipeline, dt);
@@ -100,6 +101,7 @@ public final class Gravity {
             testParticleKick(nodes, center, impulse.zero());
             apply(body, impulse.mul(mass), mass, pipeline, solar);
         }
+        if (solar != null) solar.fastContacts.finish(pipeline, dt);
     }
 
     private void testParticleKick(List<Node> sources, Vector3d position, Vector3d velocity) {

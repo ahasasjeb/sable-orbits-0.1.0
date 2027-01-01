@@ -19,13 +19,6 @@ final class Guidance {
     private final LuaState lua = new LuaState();
     private final LuaClosure decide;
 
-    // Ideal rest-to-rest leg: acceleration and braking cost 2*k*m*v,
-    // powered avionics cost P*distance/v. Select once, not a new cap every tick.
-    static double economyCruise(double mass, double distance, double closing) {
-        double economical = Math.sqrt(PowerBus.IDLE_WATTS * distance / (2 * PowerBus.JOULES_PER_IMPULSE * mass));
-        return Math.clamp(Math.max(closing, economical), 3, 12);
-    }
-
     Guidance() {
         try (var stream = Guidance.class.getResourceAsStream("/lvjia/nadir/autopilot.lua")) {
             CoreLibraries.standardGlobals(lua);

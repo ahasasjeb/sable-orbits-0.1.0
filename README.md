@@ -82,6 +82,8 @@ Minecraft Java 1.21.1 · NeoForge 21.1.265 起（21.1 系列）· Sable 2.0.6 ·
 
 自然生成的卫星默认自动调平、抑制自旋并尝试避障。可选装 CC: Tweaked 和 CC: Sable，在卫星上放置电脑后编写 Lua，控制绕行、交会、撞击和最高 6144×3456 的多波段拍摄。六面太阳系的地面天线随所在面的方位、自转与公转移动。星体能遮挡无线信号，可以在其他卫星上用 `satcom.relay(true)` 开中继。玩家须先在卫星端写好并启动接收逻辑。推进器面板可开启高级模式。
 
+星上运行 `orbit.fly("rendezvous", "pluto")` 可用卫星自身的推力直飞冥王星。近距航段仍采用经济巡航，远程自动提速，也可手动指定最高 2048 格/秒。详见[深空飞行与电量预算](docs/flight-computer.md#直飞深空天体)。
+
 参阅 [星上与地面示例、Lua API 和限制](docs/flight-computer.md)。电脑中运行 `rom/programs/orbits/survey earth optical` 可直接试拍地球。 无需卫星也可放置[独立相机](docs/camera.md)，通过电脑或手动快门拍摄普通世界、建筑和船体。
 
 ### 村民飞船和舱内重力

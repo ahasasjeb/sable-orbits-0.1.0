@@ -1,0 +1,5 @@
+{
+  "dimension": "minecraft:overworld",
+  "priority": 1001,
+  "ignore_chunks": true
+}
