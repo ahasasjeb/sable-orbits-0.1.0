@@ -1,0 +1,44 @@
+// Validation only: no test-only subscriber, scripts, or fixtures in the shipped JAR.
+allprojects {
+    layout.buildDirectory = 'build/pluto-marker-test'
+    afterEvaluate {
+        if (!project.hasProperty('cc')) throw new GradleException('Pluto marker test needs -Pcc.')
+        sourceSets.main.java.srcDir 'tools/pluto-marker-test/java'
+        // Reuse ONLY the normal manufactured-kit factory, not other test subscribers.
+        def shared = tasks.register('prepareMarkerProbe', Copy) {
+            from 'tools/jupiter-test/java'
+            include '**/ProbeKit.java'
+            into layout.buildDirectory.dir('generated/probe')
+        }
+        sourceSets.main.java.srcDir layout.buildDirectory.dir('generated/probe')
+        tasks.named('compileJava').configure { dependsOn shared }
+        sourceSets.main.resources.srcDir 'tools/pluto-marker-test/resources'
+        def game = layout.buildDirectory.dir("world-" + UUID.randomUUID())
+        neoForge.runs.server.gameDirectory.set(game)
+        neoForge.runs.server.jvmArgument '-XX:ActiveProcessorCount=3'
+        neoForge.runs.server.systemProperty 'nadir.marker.mission', project.hasProperty('plutoMission').toString()
+        neoForge.runs.server.systemProperty 'nadir.marker.cutoff', project.hasProperty('plutoCutoff').toString()
+        tasks.named('runServer').configure {
+            doFirst {
+                def dir = game.get().asFile
+                new File(dir, 'config').mkdirs()
+                new File(dir, 'config/fml.toml').text = 'versionCheck=false\nmaxThreads=3\n'
+                new File(dir, 'server.properties').text = '''level-type=sable_orbits:planetary
+level-seed=12619
+server-ip=127.0.0.1
+server-port=0
+view-distance=3
+simulation-distance=3
+max-tick-time=180000
+sync-chunk-writes=false
+'''
+            }
+            doLast {
+                def tag = project.hasProperty('plutoCutoff') ? 'PLUTO_CUTOFF_PASS' : project.hasProperty('plutoMission') ? 'PLUTO_MARKER_MISSION_PASS' : 'PLUTO_MARKER_SURVEY_PASS'
+                if (!new File(game.get().asFile, 'logs/latest.log').text.contains(tag))
+                    throw new GradleException('Pluto validation failed; see '+game.get().asFile)
+                logger.lifecycle("Saved genuine game-camera evidence and logs in "+game.get().asFile)
+            }
+        }
+    }
+}

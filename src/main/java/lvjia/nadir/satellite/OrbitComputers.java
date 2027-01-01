@@ -107,6 +107,7 @@ public final class OrbitComputers implements ILuaAPI {
 
     private Access manualControl() throws LuaException {
         var ship = access();
+        if (ship.flight.plutoBerth != null) throw new LuaException("Pluto survey active; request plutoBerth(\"park\") first");
         if (ship.flight.onMission()) throw new LuaException("Landing mission in progress");
         return ship;
     }
@@ -343,6 +344,60 @@ public final class OrbitComputers implements ILuaAPI {
         return results;
     }
 
+    /** Stock-kit fixed Minecraft berths. No material IDs, image bearings or arbitrary destinations. */
+    @LuaFunction(mainThread = true)
+    public final Map<String,Object> plutoBerth(IArguments args) throws LuaException {
+        var a = access();
+        var action = args.optString(0, "status");
+        if (a.flight.owner == null || a.flight.onMission()
+                || (!"park".equals(action) && !"status".equals(action) && !"widen".equals(action) && !PlutoBerth.stock(a.body)))
+            throw new LuaException("Expected a stock Workshop satellite with an onboard computer");
+        var f = a.flight;
+        var pipeline = a.container.physicsSystem().getPipeline();
+        var ctl = f.plutoBerth;
+        if ("status".equals(action)) return ctl == null ? Map.of("stage", "idle") : ctl.status(a.body, pipeline);
+        if ("widen".equals(action)) {
+            if (!f.plutoParking || !f.mission.equals("orbit")) return Map.of("stage","released");
+            var pluto = a.other("pluto");
+            var moon = a.other("charon");
+            return Map.of("stage",PlutoBerth.widenIfCurrent(f,pluto.id(),
+                    pluto.center().distance(moon.center())+moon.radius()+12));
+        }
+        if ("select".equals(action) || "arrive".equals(action) || "move".equals(action)) {
+            if ("arrive".equals(action) && (ctl!=null || !f.mission.equals("rendezvous")
+                    || !a.other("pluto").id().equals(f.destination))) throw new LuaException("Rendezvous released");
+            // Moving an existing survey never reacquires a berth released by
+            // a simultaneous emergency cutoff, even between two CC calls.
+            if ("move".equals(action) && ctl == null) throw new LuaException("Survey released");
+            var face = net.minecraft.core.Direction.byName(args.getString(1));
+            if (face == null) throw new LuaException("Expected up, down, north, south, east or west");
+            if (ctl == null) {
+                var pluto = a.solar.find(a.container, Celestial.PLUTO);
+                var charon = a.solar.find(a.container, Celestial.CHARON);
+                if (pluto == null || charon == null) throw new LuaException("Pluto and Charon must be present");
+                int width = lvjia.nadir.world.PlanetaryWorld.isSurface(pluto.getLevel())
+                        ? Celestial.PLUTO.width() : (int) Math.round(Celestial.PLUTO.side);
+                ctl = new PlutoBerth(pluto, charon, width/2);
+            }
+            var error = ctl.select(a.body,pipeline,face,args.getInt(2),args.getInt(3));
+            if (error != null) throw new LuaException(error);
+            if (f.plutoBerth == null) {
+                f.resume();
+                f.mission = "coast"; f.attitude = "level"; f.tracking = null; f.avoid = true;
+                f.decide(a.solar,a.container,a.self());
+                f.plutoBerth = ctl;
+            }
+        } else if (ctl == null) throw new LuaException("No current survey berth");
+        else if ("dock".equals(action)) {
+            if (f.power.charge < 2200) throw new LuaException("Insufficient reserve for descent and ascent");
+            var error=ctl.dock(a.body,pipeline);
+            if (error != null) throw new LuaException(error);
+        } else if ("park".equals(action)) {
+            ctl.park(a.body.getLevel().getGameTime(),"return requested");
+        } else throw new LuaException("Expected status, select, arrive, move, dock, park or widen");
+        return ctl.status(a.body,pipeline);
+    }
+
     @LuaFunction(mainThread = true)
     public final void setOrbit(IArguments args) throws LuaException {
         var a = manualControl();
@@ -381,14 +436,15 @@ public final class OrbitComputers implements ILuaAPI {
 
     @LuaFunction(mainThread = true)
     public final void fly(IArguments args) throws LuaException {
-        var a = manualControl();
-        var f = a.flight;
         String mode = args.getString(0);
         if (mode.equals("freefall")) {
-            // Cutting propulsion requires neither battery charge nor a valid target.
-            f.enterFreefall();
+            // Check the preserved Earth mission interlock on the controller,
+            // but do not require an active berth, a target, or even one joule.
+            if (!access().flight.enterFreefall()) throw new LuaException("Landing mission in progress");
             return;
         }
+        var a = manualControl();
+        var f = a.flight;
         var self = a.self();
         if (mode.equals("orbit") && f.target == null) throw new LuaException("Call setOrbit first");
         Vector3d command = null;
