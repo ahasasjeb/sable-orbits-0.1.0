@@ -126,6 +126,37 @@ class CameraVisibilityTest {
     }
 
     @Test
+    void lookingAlongAnOpenCabinIntersectsOnlyItsWallsEvenWhenTheyCrossThePupil() throws Exception {
+        // Each wall is a single outward-facing rectangle that straddles the
+        // pupil. An oblique look also puts the wall's four vertices at unequal
+        // depths. Check all rays against the physical panels, not a golden PNG.
+        int w = 61, h = 47;
+        var walls = List.of(
+                shellFace(.75, 0, -.375, .125, 2, 2.625, 0xf38a5e, 1),
+                shellFace(-.75, 0, -.375, .125, 2, 2.625, 0x7890cc, 3),
+                shellFace(0, .875, -.375, 2, .125, 2.625, 0xba85bb, 4),
+                shellFace(0, -.875, -.375, 2, .125, 2.625, 0x51b364, 5));
+        for (var pose : List.of(new Quaterniond(), new Quaterniond().rotationYXZ(.33, -.19, .27))) {
+            var frame = new CameraFrame(CameraFrame.Band.OPTICAL, w, h, 74, new Vector3d(), pose, new Vector3d());
+            var sky = ImageIO.read(new ByteArrayInputStream(frame.render(List.of()).png()));
+            var image = ImageIO.read(new ByteArrayInputStream(frame.render(walls).png()));
+            double focal = w * .5 / Math.tan(Math.toRadians(37));
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                var d = pose.transform(new Vector3d((x + .5 - w * .5) / focal, (h * .5 - y - .5) / focal, -1));
+                // The first of the vertical/horizontal walls lies inside the other panel's width.
+                double tx = .875 / Math.abs(d.x), ty = 1 / Math.abs(d.y);
+                double z = Math.min(tx, ty) * d.z;
+                boolean hit = z > -3 && z < 2.25;
+                int wall = tx < ty ? (d.x > 0 ? 0 : 1) : (d.y > 0 ? 2 : 3);
+                // Equal depth on a shared edge has no unique winning colour.
+                if (hit && Math.abs(tx - ty) < 1e-6) continue;
+                int expected = hit ? walls.get(wall).tint() : (sky.getRGB(x, y) & 0xffffff);
+                assertEquals(expected, image.getRGB(x, y) & 0xffffff, x + "," + y);
+            }
+        }
+    }
+
+    @Test
     void invisibleAndDegenerateShapesDoNotHideTheBackdrop() throws Exception {
         var invisible = box(-3, 0xff0000, 0, CameraFrame.ALL_FACES);
         var noFaces = box(-3, 0xff0000, 1, 0);

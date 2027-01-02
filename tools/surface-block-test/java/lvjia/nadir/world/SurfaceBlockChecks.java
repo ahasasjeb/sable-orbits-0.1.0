@@ -93,7 +93,7 @@ public final class SurfaceBlockChecks {
             scenario("ordinary Nether", () -> scenarios(nether,np,SurfaceFrame.TOP));
             scenario("ordinary Nether mushrooms", () -> SurfaceMushroomChecks.run(nether,np.offset(-15,7,-5),SurfaceFrame.TOP));
             scenario("ordinary Nether furnishings", () -> furnishings(nether,np.south(8),SurfaceFrame.TOP));
-            scenario("frozen camera", () -> lvjia.nadir.imaging.scene.SurfaceOutlineChecks.check(center,level.getHeight(),level.getMinBuildHeight()));
+            scenario("frozen camera", () -> lvjia.nadir.imaging.scene.SurfaceOutlineChecks.check(level, center));
             if (!failures.isEmpty()) {
                 com.mojang.logging.LogUtils.getLogger().error("SURFACE_TEST_FAILURES {}",failures);
                 server.halt(false);

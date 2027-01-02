@@ -24,7 +24,12 @@ public final class SurfaceBlockModel extends BakedModelWrapper<BakedModel> {
     public SurfaceBlockModel(BakedModel model, SurfaceFrame frame) { super(model); this.frame=frame; }
     @Override public List<BakedQuad> getQuads(BlockState s, Direction face, RandomSource rng, ModelData data, RenderType layer) {
         var quads=originalModel.getQuads(s,face==null?null:frame.toLocal(face),rng,data,layer);
-        return quads.isEmpty()?quads:FACES.get(frame.ordinal()).asMap().computeIfAbsent(quads, qs -> qs.stream().map(q->rotate(q,frame)).toList());
+        if (quads.isEmpty()) return quads;
+        var cache = FACES.get(frame.ordinal());
+        // Guava's map.computeIfAbsent takes its segment's write lock even on a hit.
+        var known = cache.getIfPresent(quads);
+        return known != null ? known : cache.asMap().computeIfAbsent(quads,
+                qs -> qs.stream().map(q -> rotate(q, frame)).toList());
     }
 
     public static BakedQuad rotate(BakedQuad quad, SurfaceFrame frame) {

@@ -602,15 +602,29 @@ public final class CameraFrame {
                 top = Math.min(top, (int) Math.floor(y));
                 bottom = Math.max(bottom, (int) Math.ceil(y));
             }
-            if (visible && behind) {
-                left = top = 0;
-                right = width;
-                bottom = height;
-            }
+            if (visible && behind) includeNearCorners(corners, order);
             left = Math.max(0, left);
             top = Math.max(0, top);
             right = Math.min(width, right);
             bottom = Math.min(height, bottom);
+        }
+
+        private void includeNearCorners(Vector3d[] corners, int[] order) {
+            // In front of the pupil each projected bound is a linear half-space
+            // in camera coordinates. The front vertices already satisfy their
+            // bounds. Widen only the sides a remaining vertex cannot prove:
+            // convexity then includes every ray hit, even for an eye inside the
+            // box. Never project a near/behind vertex (z may be exactly zero).
+            double xl = (left - width * .5) / focal, xr = (right - width * .5) / focal;
+            double yt = (height * .5 - top) / focal, yb = (height * .5 - bottom) / focal;
+            for (int i : order) {
+                var p = corners[i];
+                if (p.z < -0.001) continue;
+                if (!(p.x > -p.z * xl)) left = 0;
+                if (!(p.x < -p.z * xr)) right = width;
+                if (!(p.y < -p.z * yt)) top = 0;
+                if (!(p.y > -p.z * yb)) bottom = height;
+            }
         }
 
         boolean draw(int stripe, int minX, int minY, int maxX, int maxY,
