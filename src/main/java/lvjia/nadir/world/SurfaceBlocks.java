@@ -69,7 +69,10 @@ public final class SurfaceBlocks {
 
     public static VoxelShape orient(VoxelShape shape, SurfaceFrame frame) {
         if (frame == SurfaceFrame.TOP || shape.isEmpty() || shape == Shapes.block()) return shape;
-        return SHAPES.get(frame.ordinal()).asMap().computeIfAbsent(shape, s -> {
+        var cache = SHAPES.get(frame.ordinal());
+        var known = cache.getIfPresent(shape);
+        if (known != null) return known;
+        return cache.asMap().computeIfAbsent(shape, s -> {
             VoxelShape[] out = {Shapes.empty()};
             s.forAllBoxes((x0,y0,z0,x1,y1,z1)-> {
                 var a=frame.rotate(x0-.5,y0-.5,z0-.5); var b=frame.rotate(x1-.5,y1-.5,z1-.5);

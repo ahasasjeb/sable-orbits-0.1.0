@@ -1,0 +1,23 @@
+// Offscreen CPU experiment in a real resource-loaded client; never add these classes to the release jar.
+allprojects {
+    layout.buildDirectory = 'build/surface-cache-test'
+    afterEvaluate {
+        sourceSets.main.java.srcDir 'tools/surface-cache-test/java'
+        def game = layout.buildDirectory.dir('client-' + UUID.randomUUID())
+        neoForge.runs.client.gameDirectory.set(game)
+        neoForge.runs.client.systemProperty 'nadir.surfaceCacheBench', 'true'
+        tasks.named('runClient').configure {
+            doFirst {
+                def dir = game.get().asFile
+                dir.mkdirs()
+                def oldReceipt = new File(dir, 'surface-cache-mesh-pass.txt')
+                if (oldReceipt.exists() && !oldReceipt.delete()) throw new GradleException('Cannot reset test receipt')
+                new File(dir,'options.txt').text = 'version:3955\nfullscreen:false\nenableVsync:false\nrenderDistance:2\nmaxFps:30\nmipmapLevels:0\nonboardAccessibility:false\nlang:en_us\nsoundCategory_master:0.0\n'
+            }
+            doLast {
+                def receipt = new File(game.get().asFile,'surface-cache-mesh-pass.txt')
+                if (!receipt.isFile() || receipt.text.trim() != 'PASS') throw new GradleException('Surface mesh check did not finish')
+            }
+        }
+    }
+}

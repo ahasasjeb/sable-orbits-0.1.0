@@ -62,9 +62,11 @@ final class FrozenVolume implements BlockGetter, SurfaceFrame.View {
     }
     private static final class Appearances {
         final java.util.EnumMap<SurfaceFrame, Map<BlockState, BlockAppearance>> byFrame = new java.util.EnumMap<>(SurfaceFrame.class);
-        final Map<BlockState, BlockAppearance> ordinary = new IdentityHashMap<>();
+        // These states have no offset, shutter-dependent data, or orientation on this volume.
+        // Keep TOP-oriented slabs/plants in byFrame, never in this position-independent map.
+        final Map<BlockState, BlockAppearance> invariant = new IdentityHashMap<>();
         Map<BlockState, BlockAppearance> forFrame(SurfaceFrame f) {
-            return f == SurfaceFrame.TOP ? ordinary : byFrame.computeIfAbsent(f, face -> new IdentityHashMap<>());
+            return byFrame.computeIfAbsent(f, face -> new IdentityHashMap<>());
         }
     }
     boolean empty() { return sections.isEmpty(); }
@@ -131,15 +133,19 @@ final class FrozenVolume implements BlockGetter, SurfaceFrame.View {
     }
 
     private BlockAppearance appearance(BlockState state, BlockPos pos, Appearances cache) {
+        var known = cache.invariant.get(state);
+        if (known != null) return known;
         if (BlockAppearance.needsShutterSample(state)) {
             var s = sampled.get(pos.asLong());
             return s == null ? BlockAppearance.NONE : s;
         }
         if (state.hasOffsetFunction()) return BlockAppearance.sample(state, this, pos);
-        var byState = cache.forFrame(surfaceCenter != null && SurfaceBlocks.upright(state)
-                ? sableOrbits$surfaceFrame(pos) : SurfaceFrame.TOP);
-        var known = byState.get(state);
-        if (known != null) return known;
+        var byState = cache.invariant;
+        if (surfaceCenter != null && SurfaceBlocks.upright(state)) {
+            byState = cache.forFrame(sableOrbits$surfaceFrame(pos));
+            known = byState.get(state);
+            if (known != null) return known;
+        }
         var value = BlockAppearance.sample(state, this, pos);
         byState.put(state, value);
         return value;

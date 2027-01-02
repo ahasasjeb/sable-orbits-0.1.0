@@ -1,10 +1,21 @@
 package lvjia.nadir.client;
 
 import lvjia.nadir.world.SurfaceFrame;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.resources.model.SimpleBakedModel;
 import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.client.model.IQuadTransformer;
+import net.neoforged.neoforge.client.model.data.ModelData;
 import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class SurfaceBlockModelTest {
@@ -40,19 +51,43 @@ class SurfaceBlockModelTest {
         }
         assertArrayEquals(snapshot,data);
     }
+    @Test void hitsShareGeometryButAnEqualFreshBucketStillBelongsToTheCurrentModel() {
+        var original = new BakedQuad(new int[4*IQuadTransformer.STRIDE], 2, Direction.UP, null, false, true);
+        var fixed = List.of(original);
+        var model = new SimpleBakedModel(fixed, Map.of(),
+                true, true, true, null, null, null) {
+            @Override public List<BakedQuad> getQuads(BlockState state,
+                    Direction face, RandomSource rng, ModelData data,
+                    RenderType layer) {
+                // Resource-pack and mod models need not return the same list on repeated calls.
+                return face == null ? fixed : new ArrayList<>(fixed);
+            }
+        };
+        var radial = new SurfaceBlockModel(model, SurfaceFrame.RIGHT);
+        var rng = RandomSource.create(12);
+        var data = ModelData.EMPTY;
+        var first = radial.getQuads(null, null, rng, data, null);
+        assertSame(first, radial.getQuads(null, null, rng, data, null));
+        var fresh = radial.getQuads(null, Direction.EAST, rng, data, null);
+        assertNotSame(first, fresh);
+        assertNotSame(fresh, radial.getQuads(null, Direction.EAST, rng, data, null));
+        assertArrayEquals(first.getFirst().getVertices(), fresh.getFirst().getVertices());
+        assertEquals(Direction.EAST, fresh.getFirst().getDirection());
+    }
+
     @Test void terrainRendererRequestsTheLocalCullBucketForThePhysicalFace() {
-        var byDirection = new java.util.EnumMap<Direction, java.util.List<BakedQuad>>(Direction.class);
+        var byDirection = new EnumMap<Direction, List<BakedQuad>>(Direction.class);
         for (var local : Direction.values()) {
             var q = new BakedQuad(new int[4*IQuadTransformer.STRIDE], local.ordinal(), local, null,true,true);
-            byDirection.put(local, java.util.List.of(q));
+            byDirection.put(local, List.of(q));
         }
-        var model = new net.minecraft.client.resources.model.SimpleBakedModel(java.util.List.of(),byDirection,
+        var model = new SimpleBakedModel(List.of(),byDirection,
                 true,true,true,null,null,null);
         for (var f : SurfaceFrame.values()) {
             var radial = new SurfaceBlockModel(model,f);
             for (var physical : Direction.values()) {
-                var quads = radial.getQuads(null,physical,net.minecraft.util.RandomSource.create(12),
-                        net.neoforged.neoforge.client.model.data.ModelData.EMPTY,null);
+                var quads = radial.getQuads(null,physical,RandomSource.create(12),
+                        ModelData.EMPTY,null);
                 assertEquals(f.toLocal(physical).ordinal(),quads.getFirst().getTintIndex(),"wrong source cull bucket");
                 assertEquals(physical,quads.getFirst().getDirection(),"wrong AO/light face");
             }
