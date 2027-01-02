@@ -37,13 +37,13 @@ abstract class PlanetPlantMixin {
 
 // Let vanilla handle breaking, scheduling water ticks and converting kelp tips.
 // These methods compare the changed neighbour with a fixed growth direction.
-@Mixin({DoublePlantBlock.class, GrowingPlantHeadBlock.class, GrowingPlantBodyBlock.class})
+@Mixin({DoublePlantBlock.class, DoorBlock.class, CakeBlock.class, CandleCakeBlock.class, StandingSignBlock.class, WallSignBlock.class, LanternBlock.class, BaseTorchBlock.class, WallTorchBlock.class, RedstoneWallTorchBlock.class, CocoaBlock.class, AttachedStemBlock.class, BigDripleafBlock.class, BigDripleafStemBlock.class, VineBlock.class, GrowingPlantHeadBlock.class, GrowingPlantBodyBlock.class})
 abstract class PlanetPlantUpdateMixin {
     @ModifyVariable(method = "updateShape", at = @At("HEAD"), argsOnly = true)
-    private Direction plantNeighbour(Direction direction, @Local(argsOnly = true, ordinal = 0) BlockState state,
+    private Direction plantNeighbour(Direction direction,
                                      @Local(argsOnly = true) LevelAccessor level,
                                      @Local(argsOnly = true, ordinal = 0) BlockPos pos) {
-        if (!SurfaceFrame.aquaticPlant(state)) return direction;
+        // Each target compares the changed neighbour with a local vertical direction.
         return SurfaceFrame.at(level, pos).toLocal(direction);
     }
 }

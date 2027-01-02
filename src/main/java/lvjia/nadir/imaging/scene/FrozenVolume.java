@@ -1,6 +1,8 @@
 package lvjia.nadir.imaging.scene;
 
 import lvjia.nadir.satellite.SatelliteBlock;
+import lvjia.nadir.world.SurfaceFrame;
+import lvjia.nadir.world.SurfaceBlocks;
 import lvjia.nadir.imaging.CameraFrame;
 import lvjia.nadir.satellite.SolarTracking;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -26,13 +28,14 @@ import java.util.List;
 import java.util.Map;
 
 /** One coordinate system, frozen exactly at the shutter. No chunk/level/block-entity reference survives. */
-final class FrozenVolume implements BlockGetter {
+final class FrozenVolume implements BlockGetter, SurfaceFrame.View {
     private record Section(int x, int y, int z, PalettedContainer<BlockState> states) {}
     final SceneView.Pose pose;
     private final int minY, height;
     private final BlockPos kit;
     private final Quaterniond left, right;
     private final boolean orbitalEarth;
+    private final BlockPos surfaceCenter;
     private final Long2ObjectOpenHashMap<Section> sections = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<BlockAppearance> sampled = new Long2ObjectOpenHashMap<>();
     private final Long2ByteOpenHashMap sampledFluidLight = new Long2ByteOpenHashMap();
@@ -44,7 +47,8 @@ final class FrozenVolume implements BlockGetter {
     private static final BlockAppearance.Material OTHER_FLUID = new BlockAppearance.Material(0x87b5ab, .6f, false);
 
     FrozenVolume(SceneView.Pose pose, int minY, int height, BlockPos kit, Quaterniond left, Quaterniond right,
-                 boolean orbitalEarth) {
+                 boolean orbitalEarth, BlockPos surfaceCenter) {
+        this.surfaceCenter = surfaceCenter;
         this.pose = pose;
         this.minY = minY;
         this.height = height;
@@ -52,6 +56,16 @@ final class FrozenVolume implements BlockGetter {
         this.left = left;
         this.right = right;
         this.orbitalEarth = orbitalEarth;
+    }
+    @Override public SurfaceFrame sableOrbits$surfaceFrame(BlockPos pos) {
+        return surfaceCenter == null ? SurfaceFrame.TOP : SurfaceFrame.at(surfaceCenter, pos);
+    }
+    private static final class Appearances {
+        final java.util.EnumMap<SurfaceFrame, Map<BlockState, BlockAppearance>> byFrame = new java.util.EnumMap<>(SurfaceFrame.class);
+        final Map<BlockState, BlockAppearance> ordinary = new IdentityHashMap<>();
+        Map<BlockState, BlockAppearance> forFrame(SurfaceFrame f) {
+            return f == SurfaceFrame.TOP ? ordinary : byFrame.computeIfAbsent(f, face -> new IdentityHashMap<>());
+        }
     }
     boolean empty() { return sections.isEmpty(); }
     // Vanilla water/lava use uniform FluidType light levels. Other fluids may
@@ -116,16 +130,18 @@ final class FrozenVolume implements BlockGetter {
         return ((x | y | z) & ~15) == 0;
     }
 
-    private BlockAppearance appearance(BlockState state, BlockPos pos, Map<BlockState,BlockAppearance> cache) {
+    private BlockAppearance appearance(BlockState state, BlockPos pos, Appearances cache) {
         if (BlockAppearance.needsShutterSample(state)) {
             var s = sampled.get(pos.asLong());
             return s == null ? BlockAppearance.NONE : s;
         }
         if (state.hasOffsetFunction()) return BlockAppearance.sample(state, this, pos);
-        var known = cache.get(state);
+        var byState = cache.forFrame(surfaceCenter != null && SurfaceBlocks.upright(state)
+                ? sableOrbits$surfaceFrame(pos) : SurfaceFrame.TOP);
+        var known = byState.get(state);
         if (known != null) return known;
         var value = BlockAppearance.sample(state, this, pos);
-        cache.put(state, value);
+        byState.put(state, value);
         return value;
     }
     private float fluidHeight(FluidState fluid, BlockPos pos) {
@@ -151,7 +167,7 @@ final class FrozenVolume implements BlockGetter {
 
     void mesh(List<CameraFrame.Cube> out, CameraFrame.Band band, Vector3d eye) {
         boolean infrared = band == CameraFrame.Band.INFRARED;
-        var cache = new IdentityHashMap<BlockState,BlockAppearance>();
+        var cache = new Appearances();
         var tiles = new java.util.HashMap<SectionFaces.Tile,SectionFaces.Tile>();
         var planar = new SectionFaces();
         var pos = new BlockPos.MutableBlockPos();
@@ -241,7 +257,7 @@ final class FrozenVolume implements BlockGetter {
     // planetary shots, test in plot units. A quarter of the way to the lens
     // can be well outside the planet even for cells on the far hemisphere.
     private boolean covered(BlockPos pos, Vector3d eye, BlockPos.MutableBlockPos at,
-                            Map<BlockState, BlockAppearance> cache, double margin) {
+                            Appearances cache, double margin) {
         if (!orbitalEarth) return blocked(pos, eye, at, cache, .25, margin);
         double distance = eye.distance(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5);
         for (int step = 8; step <= 128 && step < distance; step *= 2) {
@@ -251,7 +267,7 @@ final class FrozenVolume implements BlockGetter {
     }
 
     private boolean blocked(BlockPos pos, Vector3d eye, BlockPos.MutableBlockPos at,
-                            Map<BlockState, BlockAppearance> cache, double t, double margin) {
+                            Appearances cache, double t, double margin) {
         double x = (1 - t) * (pos.getX() - margin) + t * eye.x;
         double y = (1 - t) * (pos.getY() - margin) + t * eye.y;
         double z = (1 - t) * (pos.getZ() - margin) + t * eye.z;

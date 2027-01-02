@@ -82,8 +82,12 @@ record BlockAppearance(List<AABB> boxes, Material material, boolean full, int no
             shape = state.getVisualShape(blocks, pos, CollisionContext.empty());
             // Non-solid decorative models with no server outline still have a representation.
             // Keep their cell permeable; do not turn a plant into an opaque full-block wall.
-            if (shape.isEmpty()) shape = Shapes.or(Shapes.box(.48, 0, .10, .52, .85, .90),
-                    Shapes.box(.10, 0, .48, .90, .85, .52));
+            if (shape.isEmpty()) {
+                shape = Shapes.or(Shapes.box(.48, 0, .10, .52, .85, .90), Shapes.box(.10, 0, .48, .90, .85, .52));
+                if (lvjia.nadir.world.SurfaceBlocks.upright(state)) {
+                    shape = lvjia.nadir.world.SurfaceBlocks.orient(shape, lvjia.nadir.world.SurfaceFrame.at(blocks,pos));
+                }
+            }
         }
         var map = state.getMapColor(blocks, pos);
         int rgb = map == MapColor.NONE ? 0xa9a9a9 : map.col;

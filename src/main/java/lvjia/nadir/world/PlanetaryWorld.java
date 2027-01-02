@@ -1,6 +1,8 @@
 package lvjia.nadir.world;
 
 import dev.ryanhcode.sable.Sable;
+import lvjia.nadir.world.motion.SurfaceThrows;
+import lvjia.nadir.world.motion.SurfaceFloat;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.gravity.GravityFields;
 import lvjia.nadir.universe.Celestial;
@@ -58,6 +60,8 @@ public final class PlanetaryWorld {
         if (!(event.getLevel() instanceof ServerLevel level) || !Nadir.isSpace(level) || event.loadedFromDisk()) return;
         var entity = event.getEntity();
         if (entity instanceof Player || !inOrbit(entity)) return;
+        // The actual releasing player already supplied its chart, direction and position.
+        if (entity instanceof SurfaceThrows.Drop item && item.nadir$consumeSurfaceRelease()) return;
         // Thrown objects and dropped items originate in the same chart as
         // their owner, even millions of blocks above the ecliptic.
         var origin = entity instanceof Projectile shot && shot.getOwner() != null
@@ -89,11 +93,12 @@ public final class PlanetaryWorld {
         Level level = entity.level();
         if (!entity.isAlive() || entity.isPassenger() || !Nadir.isSpace(level)) return;
         if (!level.isClientSide) OrbitalSpace.wrap(entity);
-        if (!isSurface(level) || level.isClientSide && !entity.isControlledByLocalInstance()
+        boolean remote = level.isClientSide && !entity.isControlledByLocalInstance();
+        if (!isSurface(level) || (remote && !(entity instanceof SurfaceThrows.Falling))
                 || entity.isNoGravity() || GravityFields.active(entity)) return;
         var surface = PlanetAtlas.near(entity);
         if (surface != null) {
-            if (entity instanceof Player) return;
+            if (entity instanceof Player || entity instanceof SurfaceFloat.Handled bobber && bobber.nadir$usingFloatFrame()) return;
             if ((entity instanceof ItemEntity || entity instanceof ExperienceOrb)
                     && Sable.HELPER.getTrackingSubLevel(entity) == null && !level.isClientSide) {
                 // Airborne loot has no Sable support until it touches ground.
@@ -102,11 +107,12 @@ public final class PlanetaryWorld {
                 var local = body.lastPose().transformPositionInverse(entity.position());
                 entity.setPos(body.logicalPose().transformPosition(local));
             }
-            var down = surface.worldUp().mul(-.04 * surface.gravity());
+            double g = entity instanceof SurfaceThrows.Falling shot ? shot.nadir$defaultThrowGravity() : .04;
+            var down = surface.worldUp().mul(-g * surface.gravity());
             entity.setDeltaMovement(entity.getDeltaMovement().add(down.x, down.y, down.z));
             return;
         }
-        if (entity instanceof Player player && player.getAbilities().flying) return;
+        if (remote || entity instanceof Player player && player.getAbilities().flying) return;
         double x = entity.getX(), y = entity.getY() + OrbitalSpace.offset(entity), z = entity.getZ();
         double ax = 0, ay = 0, az = 0;
         for (var planet : GravityFields.planets(level)) {

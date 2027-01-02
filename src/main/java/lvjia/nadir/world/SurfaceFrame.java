@@ -41,7 +41,7 @@ public enum SurfaceFrame {
         return z > 0 ? FRONT : BACK;
     }
 
-    static SurfaceFrame at(BlockPos center, BlockPos pos) {
+    public static SurfaceFrame at(BlockPos center, BlockPos pos) {
         return at(pos.getX() - center.getX(), pos.getY() - center.getY(), pos.getZ() - center.getZ());
     }
 
@@ -58,7 +58,36 @@ public enum SurfaceFrame {
         return ridge ? frame.flowDirections : frame.sides;
     }
 
+    /** Read-only views that preserve their plot coordinate system (meshing/exposure). */
+    public interface View {
+        SurfaceFrame sableOrbits$surfaceFrame(BlockPos pos);
+    }
+
+    private static final View FLAT = pos -> TOP;
+
+    /** Created together with a buffered section view, before handing it to
+     * the mesh worker. Sable addresses plots by chunk X/Z: nine immutable
+     * centre positions suffice, without reading a live plot/level off-thread. */
+    public static View sectionView(Level level,int minChunkX,int minChunkZ) {
+        if (!PlanetaryWorld.isSurface(level)) return FLAT;
+        BlockPos[] centers = null;
+        for (int z=0; z<3; z++) for (int x=0; x<3; x++) {
+            var center=PlanetAtlas.planetCenter(level,new BlockPos((minChunkX+x)<<4,0,(minChunkZ+z)<<4));
+            if (center==null) continue;
+            if (centers==null) centers=new BlockPos[9];
+            centers[x+z*3]=center.immutable();
+        }
+        if (centers==null) return FLAT;
+        var snapshot=centers;
+        return pos -> {
+            int x=(pos.getX()>>4)-minChunkX, z=(pos.getZ()>>4)-minChunkZ;
+            var center=x>=0 && z>=0 && x<3 && z<3 ? snapshot[x+3*z] : null;
+            return center==null ? TOP : at(center,pos);
+        };
+    }
+
     public static SurfaceFrame at(BlockGetter reader, BlockPos pos) {
+        if (reader instanceof View view) return view.sableOrbits$surfaceFrame(pos);
         if (reader instanceof Level level) {
             var frame = PlanetAtlas.frame(level, pos);
             if (frame != null) return frame;
@@ -86,6 +115,25 @@ public enum SurfaceFrame {
         if (direction == east) return EAST;
         if (direction == south) return SOUTH;
         return direction == east.getOpposite() ? WEST : NORTH;
+    }
+
+    /** Rotate a direction in the unfolded terrain into its physical plot direction. */
+    public Direction toPlot(Direction local) {
+        return switch (local) {
+            case UP -> up; case DOWN -> down; case EAST -> east; case WEST -> east.getOpposite();
+            case SOUTH -> south; case NORTH -> south.getOpposite();
+        };
+    }
+
+    public BlockPos offset(BlockPos pos, int x, int y, int z) {
+        if (this == TOP) return pos.offset(x, y, z);
+        return pos.offset(component(toLocal(EAST), x, y, z), component(toLocal(UP), x, y, z),
+                component(toLocal(SOUTH), x, y, z));
+    }
+
+    public net.minecraft.world.phys.Vec3 rotate(double x, double y, double z) {
+        return new net.minecraft.world.phys.Vec3(x*east.getStepX()+y*up.getStepX()+z*south.getStepX(),
+                x*east.getStepY()+y*up.getStepY()+z*south.getStepY(), x*east.getStepZ()+y*up.getStepZ()+z*south.getStepZ());
     }
 
     public static boolean aquaticPlant(BlockState state) {
