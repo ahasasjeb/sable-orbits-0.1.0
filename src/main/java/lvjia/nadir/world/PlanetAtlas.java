@@ -59,7 +59,7 @@ public record PlanetAtlas(SubLevel body, SystemSnapshot.Entry planet, Vector3d l
     }
 
     /** Plot coordinates are stable while the planet moves and spins. */
-    static BlockPos planetCenter(Level level, BlockPos pos) {
+    public static BlockPos planetCenter(Level level, BlockPos pos) {
         if (!PlanetaryWorld.isSurface(level)) return null;
         var body = Sable.HELPER.getContaining(level, pos);
         if (body == null) return null;

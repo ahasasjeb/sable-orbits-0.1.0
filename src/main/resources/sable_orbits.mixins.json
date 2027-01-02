@@ -9,6 +9,7 @@
     "SpaceEntityMixin", "SpaceLivingMixin", "SpacePlayerMixin", "SpaceStructureMixin",
     "PlanetThrownMixin", "PlanetThrowLaunchMixin", "PlanetDropMixin", "PlanetPlayerDropMixin",
     "SpaceItemMixin", "SpaceDragMixin", "SpaceInertiaMixin", "SpaceHookMixin",
+    "rail.PlanetCartItemMixin", "rail.PlanetMinecartMixin", "rail.PlanetFurnaceCartMixin",
     "SpaceBoatMixin", "SpaceCartMixin", "PlanetPhysicsMixin", "PlanetPressureMixin",
     "PlanetRainMixin", "PlanetStormTickMixin", "PlanetLightMixin", "PlanetBurnMixin", "PlanetSensorMixin", "PlanetSandMixin", "PlanetPowderMixin", "PlanetWaterMixin",
     "PlanetFluidContactMixin", "PlanetWaterContactMixin", "PlanetLavaMixin",
@@ -18,6 +19,7 @@
     "PlanetSnowShapeMixin", "PlanetDoublePlaceMixin", "PlanetDoublePlantMixin", "PlanetGrassGrowMixin",
     "PlanetGroundCoverMixin", "PlanetSnowyMixin", "PlanetCanopyMixin", "PlanetGrassSpreadMixin",
     "PlanetGrassMealMixin", "PlanetFarmMixin", "PlanetSnowSupportMixin", "PlanetConstructionMixin",
+    "rail.PlanetRailBlockMixin", "rail.PlanetRailGraphMixin", "rail.PlanetPoweredRailMixin", "rail.PlanetDetectorRailMixin", "rail.PlanetCartDispenserMixin",
     "PlanetSlabMixin", "PlanetStairMixin", "PlanetLadderMixin",
     "PlanetColumnGrowMixin", "PlanetColumnPlantMixin", "PlanetBambooMixin", "PlanetBambooSaplingMixin", "PlanetBambooColumnMixin",
     "PlanetCropMixin", "PlanetPathToolMixin", "PlanetHoeMixin",
@@ -31,7 +33,7 @@
     "PlanetPlantOffsetMixin", "PlanetFlowerFeatureMixin", "PlanetLanternMixin", "PlanetCandleSupportMixin", "PlanetCandleCakeMixin", "PlanetCandleParticlesMixin", "PlanetStandingSignMixin", "PlanetWallSignMixin", "PlanetSignTextMixin", "PlanetTreeMixin", "PlanetMushroomMixin", "PlanetFaceCullMixin", "CoreMassMixin", "PlanetConnectivityMixin", "OrbitChunkTicketsMixin"
   ],
   "client": ["PlanetGaitMixin", "PlanetLocalGaitMixin", "PlanetRemoteGaitMixin", "PlanetAvatarMixin", "PlanetAvatarPoseMixin",
-    "PlanetNameplateMixin", "PlanetScoreLabelMixin", "PlanetSurfaceReadyMixin",
+    "PlanetNameplateMixin", "PlanetScoreLabelMixin", "PlanetSurfaceReadyMixin", "rail.PlanetMinecartRenderMixin",
     "SpaceFlightMixin", "TerminalWidgetMixin", "PlanetPickMixin", "PlanetCameraMixin", "PlanetOrientationMixin",
     "PlanetLiquidRenderMixin", "PlanetPlantRenderMixin", "PlanetRenderRegionMixin", "PlanetSignRenderMixin", "PlanetSkyMixin", "PlanetTimeMixin", "PlanetExposureMixin", "PlanetFogWeatherMixin"],
   "injectors": { "defaultRequire": 1 }

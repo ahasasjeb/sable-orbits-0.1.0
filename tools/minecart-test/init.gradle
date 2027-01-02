@@ -1,0 +1,43 @@
+// Standalone development fixture: never adds test probes to the normal source set or JAR.
+allprojects {
+    layout.buildDirectory = 'build/minecart-test'
+    afterEvaluate {
+        sourceSets.main.java.srcDir 'tools/minecart-test/java'
+        def dir = layout.buildDirectory.dir('world-' + UUID.randomUUID()).get().asFile
+        neoForge.runs.server.gameDirectory.set(dir)
+        neoForge.runs.server.systemProperty 'nadir.minecart.baseline', project.hasProperty('minecartBaseline').toString()
+        def cleanup = tasks.register('cleanMinecartWorld', Delete) { delete new File(dir, 'world') }
+        tasks.named('runServer').configure {
+            doFirst {
+                def seed = project.findProperty('minecartTemplate')
+                if (seed) {
+                    def src = file(seed).canonicalFile
+                    if (!new File(src, 'level.dat').isFile() || dir.canonicalFile.toPath().startsWith(src.toPath())
+                            || fileTree(new File(src, 'playerdata')).matching { include '*.dat' }.files)
+                        throw new GradleException('Use a closed, player-free planetary test copy.')
+                    project.copy { from src; into new File(dir, 'world'); exclude 'session.lock' }
+                }
+                new File(dir, 'config').mkdirs()
+                new File(dir, 'config/fml.toml').text = 'versionCheck=false\nmaxThreads=2\n'
+                new File(dir, 'eula.txt').text = 'eula=true\n'
+                new File(dir, 'server.properties').text = '''level-type=sable_orbits:planetary
+level-seed=12619
+server-port=0
+server-ip=127.0.0.1
+online-mode=false
+enforce-secure-profile=false
+view-distance=2
+simulation-distance=2
+max-tick-time=240000
+sync-chunk-writes=false
+'''
+            }
+            doLast {
+                def log = new File(dir, 'logs/latest.log')
+                def pass = project.hasProperty('minecartBaseline') ? 'CART_NATIVE_BASELINE ' : 'CART_NATIVE_PASS '
+                if (!log.isFile() || !log.text.contains(pass)) throw new GradleException('No '+pass+'in '+dir)
+            }
+            finalizedBy cleanup
+        }
+    }
+}

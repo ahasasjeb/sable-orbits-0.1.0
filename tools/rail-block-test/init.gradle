@@ -1,0 +1,46 @@
+// Adds opt-in probes to the dev JVM only. Never opens an existing save in place.
+allprojects {
+    layout.buildDirectory = 'build/rail-block-test'
+    afterEvaluate {
+        sourceSets.main.java.srcDir 'tools/rail-block-test/java'
+        def run = layout.buildDirectory.dir("run-" + UUID.randomUUID())
+        neoForge.runs.server.gameDirectory.set(run)
+        neoForge.runs.server.jvmArgument '-XX:ActiveProcessorCount=2'
+        neoForge.runs.server.jvmArgument '-Xmx1100m'
+        neoForge.runs.server.jvmArgument '-XX:+UseSerialGC'
+        neoForge.runs.server.systemProperty 'nadir.rails.baseline', project.hasProperty('railBaseline').toString()
+        tasks.named('runServer').configure {
+            doFirst {
+                def dir = run.get().asFile
+                def template = project.findProperty('railTemplate')
+                if (template) {
+                    def src = file(template).canonicalFile
+                    if (!new File(src,'level.dat').isFile() || fileTree(new File(src,'playerdata')).matching { include '*.dat' }.files
+                        || dir.canonicalFile.toPath().startsWith(src.toPath()))
+                        throw new GradleException('Only use a closed, player-free planetary test template.')
+                    project.copy { from src; exclude 'session.lock'; into new File(dir,'world') }
+                }
+                new File(dir, 'config').mkdirs()
+                new File(dir,'config/fml.toml').text = 'versionCheck=false\nmaxThreads=2\n'
+                new File(dir,'eula.txt').text = 'eula=true\n'
+                new File(dir,'server.properties').text = '''level-type=sable_orbits:planetary
+level-seed=2579
+server-port=0
+server-ip=127.0.0.1
+online-mode=false
+enforce-secure-profile=false
+view-distance=2
+simulation-distance=2
+sync-chunk-writes=false
+max-tick-time=240000
+'''
+            }
+            doLast {
+                def log = new File(run.get().asFile,'logs/latest.log')
+                if (!log.isFile() || !log.text.contains('RAIL_BLOCK_RESULT PASS'))
+                    throw new GradleException('Rail checks failed: '+run.get().asFile)
+                project.delete(new File(run.get().asFile, 'world'))
+            }
+        }
+    }
+}

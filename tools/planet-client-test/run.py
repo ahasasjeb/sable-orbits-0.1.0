@@ -2,7 +2,7 @@
 """Run independent NeoForge JVMs on loopback from the exported dev classpath. No player worlds/accounts."""
 import argparse,contextlib,json,os,pathlib,shutil,socket,subprocess,sys,tempfile,time,uuid
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument('--case',choices=['smoke','camera','motion','blocks','snowball'],default='smoke')
+    ap=argparse.ArgumentParser();ap.add_argument('--case',choices=['smoke','camera','motion','blocks','snowball','minecart'],default='smoke')
     ap.add_argument('--garden-sign', action='store_true', help='Put a vanilla double-sided text sign on the second side-facing grass pedestal.')
     ap.add_argument('--check-camera', action='store_true', help='After a successful motion run (and optional snowball), run the genuine F5/picking case on the same connected actor.')
     ap.add_argument('--check-snowball', action='store_true', help='After a successful motion run, use normal input to throw a single snowball and require the peer to receive and draw it.')
@@ -12,7 +12,7 @@ def main():
     args=ap.parse_args()
     if args.garden_sign and args.case!='blocks':ap.error('--garden-sign is a blocks fixture only')
     if args.case=='blocks' and args.world!='planetary':ap.error('blocks requires the disposable planetary world')
-    if args.case in ['motion','snowball'] and args.clients!=2:ap.error(args.case+' requires two independently connected clients')
+    if args.case in ['motion','snowball','minecart'] and args.clients!=2:ap.error(args.case+' requires two independently connected clients')
     if (args.check_snowball or args.check_camera) and args.case!='motion':ap.error('post-gait checks require a two-client motion run')
     sub=pathlib.Path(__file__).resolve().parents[2]; launch=json.loads((sub/'build/planet-client-test/launch.json').read_text())
     out=(args.output or pathlib.Path(tempfile.mkdtemp(prefix='nadir-clients-'))).resolve();out.mkdir(parents=True,exist_ok=True)
@@ -41,7 +41,7 @@ def main():
                  'max-players=2\nmax-tick-time=420000\nsync-chunk-writes=false\nallow-flight=true\n')
         else:
             (cwd/'options.txt').write_text('version:3955\nfullscreen:false\nautoJump:false\nrenderDistance:3\nsimulationDistance:5\n'
-                    'maxFps:30\nenableVsync:false\nparticles:2\ncloudStatus:false\ngraphicsMode:0\nmipmapLevels:0\nuseVbo:true\n'
+                    'pauseOnLostFocus:false\nmaxFps:30\nenableVsync:false\nparticles:2\ncloudStatus:false\ngraphicsMode:0\nmipmapLevels:0\nuseVbo:true\n'
                     'onboardAccessibility:false\nlang:en_us\nfov:0.0\nbobView:true\nshowAutosaveIndicator:false\nsoundCategory_master:0.0\njoinedFirstServer:true\n')
         cmd=list(spec['argv']); # Apply caps after ModDev's VM @-file, before its dev launcher.
         entry=cmd.index('net.neoforged.devlaunch.Main')

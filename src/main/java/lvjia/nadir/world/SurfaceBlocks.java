@@ -3,6 +3,7 @@ package lvjia.nadir.world;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import net.minecraft.core.Direction;
+import lvjia.nadir.world.rail.PlanetCartScope;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -24,7 +25,8 @@ public final class SurfaceBlocks {
                 || b instanceof CocoaBlock || b instanceof HangingRootsBlock || b instanceof SporeBlossomBlock
                 || b instanceof VineBlock || b instanceof BigDripleafBlock || b instanceof BigDripleafStemBlock
                 || b instanceof LanternBlock || b instanceof FlowerPotBlock || b instanceof CakeBlock
-                || b instanceof AbstractCandleBlock || b instanceof StandingSignBlock || b instanceof WallSignBlock;
+                || b instanceof AbstractCandleBlock || b instanceof StandingSignBlock || b instanceof WallSignBlock
+                || (b instanceof BaseRailBlock && PlanetCartScope.stockRail(s));
     }
 
     public static boolean partialOccluder(BlockState s) {

@@ -7,6 +7,13 @@ allprojects { p ->
             sourceSets.main.java.srcDir("tools/${name}/java")
             sourceSets.main.resources.srcDir("tools/${name}/resources")
         }
+        // Observation only; never registers mixins on the production mod or changes a pose.
+        tasks.named('processResources').configure {
+            doLast {
+                def toml = new File(destinationDir,'META-INF/neoforge.mods.toml')
+                if (!toml.text.contains('sable_orbits.minecart_probe.json')) toml << '\n[[mixins]]\nconfig="sable_orbits.minecart_probe.json"\n'
+            }
+        }
         tasks.register('preparePlanetClientChecks') { t ->
             def runs = ['server':'runServer', 'client':'runClient'].collectEntries { k,v -> [(k):tasks.named(v).get()] }
             dependsOn tasks.named('classes')

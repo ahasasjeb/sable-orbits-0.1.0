@@ -4,6 +4,8 @@ import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.mixinterface.entity.entity_sublevel_collision.EntityMovementExtension;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import lvjia.nadir.gravity.GravityFields;
+import lvjia.nadir.world.rail.PlanetCartTrack;
+import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
@@ -81,9 +83,18 @@ public final class SurfaceWalker {
 
     /** Keep vanilla yaw and pitch in world space for networking, picking and projectiles. */
     public static boolean turn(Player player, double horizontal, double vertical) {
-        var surface = surface(player);
-        if (surface == null) return false;
-        var up = surface.worldUp();
+        Vector3d up;
+        if (player.getVehicle() instanceof AbstractMinecart cart) {
+            // Sable stores a seated player's yaw/pitch in the carrier's frame. Rotate mouse
+            // input about the rail face there; Sable applies the host's rotation once later.
+            var frame = PlanetCartTrack.frame(cart);
+            if (frame == null || frame == SurfaceFrame.TOP) return false;
+            up = new Vector3d(frame.up.step());
+        } else {
+            var surface = surface(player);
+            if (surface == null) return false;
+            up = surface.worldUp();
+        }
         var look = lookDirection(player.getXRot(), player.getYRot())
                 .rotateAxis(Math.toRadians(-.15 * horizontal), up.x, up.y, up.z);
         double pitch = Math.asin(Math.clamp(look.dot(up), -1, 1));

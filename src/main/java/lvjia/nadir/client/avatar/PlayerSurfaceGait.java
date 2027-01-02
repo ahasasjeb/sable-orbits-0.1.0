@@ -4,6 +4,7 @@ import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.mixinterface.entity.entities_stick_sublevels.EntityStickExtension;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import lvjia.nadir.world.PlanetAtlas;
+import lvjia.nadir.client.rail.MinecartView;
 import lvjia.nadir.world.SurfaceWalker;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.core.BlockPos;
@@ -58,8 +59,9 @@ public final class PlayerSurfaceGait {
     // space column has no mesh, accept only a compiled section of this player's real
     // support. Check both sides of a section boundary at the rounded foot.
     public boolean hasCompiledSupport(AbstractClientPlayer p) {
-        if (support == null || support.isRemoved() || lastTick != p.tickCount || !p.isAlive()
-                || p.isPassenger() || p.isSleeping() || p.isSpectator()) return false;
+        if (!p.isAlive() || p.isSleeping() || p.isSpectator()) return false;
+        if (p.isPassenger()) return MinecartView.hasCompiledSeat(p);
+        if (support == null || support.isRemoved() || lastTick != p.tickCount) return false;
         var mesh = support.getRenderData();
         if (mesh == null) return false;
         return mesh.isSectionCompiled(SectionPos.x(contactSection), SectionPos.y(contactSection), SectionPos.z(contactSection))
