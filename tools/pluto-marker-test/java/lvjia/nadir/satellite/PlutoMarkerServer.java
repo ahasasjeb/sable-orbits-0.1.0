@@ -32,6 +32,8 @@ import java.util.TreeMap;
 @EventBusSubscriber(modid = Nadir.ID)
 public final class PlutoMarkerServer {
     static final boolean MISSION = Boolean.getBoolean("nadir.marker.mission");
+    static final boolean EMPTY = Boolean.getBoolean("nadir.marker.empty");
+    static final OrbitalSurveyChecks orbital = new OrbitalSurveyChecks();
     static final boolean CUTOFF = Boolean.getBoolean("nadir.marker.cutoff");
     static int faultTick = -1, releasedTick = -1, recoveryTick = -1;
     static double freefallJ;
@@ -72,7 +74,10 @@ public final class PlutoMarkerServer {
             }
             var P=solar.contact(c,pluto.getUniqueId());
             var worldUp=pluto.logicalPose().orientation().transform(new Vector3d(0,1,0));
-            if(MISSION) {X=1; Z=-1; scene(level, 0);}
+            if(MISSION) {
+                X=1; Z=-1; scene(level, EMPTY?2:0); // wrong filled silhouette vs real off-centre cross
+                worldUp.negate(); // initial view is the OPPOSITE face; initial overhead cannot find it
+            }
             var origin=new Vector3d(P.center()).fma(57,worldUp);
             String resource=CUTOFF?"marker_cutoff":MISSION?"marker_mission":"marker_survey";
             try(var src=Objects.requireNonNull(PlutoMarkerServer.class.getResourceAsStream("/nadir_validation/"+resource+".lua"))) {
@@ -98,7 +103,7 @@ public final class PlutoMarkerServer {
                 check(reportedTouchdown,"automatic lift without acknowledged surface dwell");
                 reportedAscent=true;
             }
-            if (MISSION && now.equals("pluto:orbit")) check(reportedAscent,"reported orbit without complete surface cycle");
+            if (MISSION && now.equals("pluto:orbit")) check(EMPTY?!everOnPad:reportedAscent,"reported orbit without expected mission outcome");
             if (MISSION && (now.startsWith("pluto:candidate:") || now.startsWith("pluto:descent:"))) {
                 var exposure=now.split(":"); int id=Integer.parseInt(exposure[2]);
                 savePhoto("mission-"+exposure[1],id,kit.flight().camera.status(id));
@@ -135,7 +140,14 @@ public final class PlutoMarkerServer {
             check(tick<800,"onboard cutoff sequence timed out: "+now); return;
         }
         if(MISSION) {
-            if(mission(c,solar,tick,craft.center(),craft.velocity())) {server.saveEverything(false,true,true);server.halt(false);}
+            var ship=(ServerSubLevel)c.getSubLevel(kit.flight().id());
+            orbital.tick(level.getGameTime(),pluto,ship,kit.flight());
+            if (now.equals("pluto:orbit")) orbital.verify(kit,EMPTY);
+            if (EMPTY && now.equals("pluto:orbit")) {
+                check(!reportedAscent && !reportedTouchdown && !everOnPad, "unmarked run attempted a landing");
+                LogUtils.getLogger().info("PLUTO_SWEEP_EMPTY_PASS minCharonClearance={}",minCharon);
+                server.saveEverything(false,true,true);server.halt(false);
+            } else if(mission(c,solar,tick,craft.center(),craft.velocity())) {server.saveEverything(false,true,true);server.halt(false);}
             return;
         }
         trace.put(level.getGameTime(), padWorld());
@@ -219,7 +231,9 @@ public final class PlutoMarkerServer {
              }
         }
         double surfaceSpeed=prevLocal==null?Double.NaN:p.distance(prevLocal)*20.;
-        boolean abovePad=Math.abs(p.x)<2.5&&Math.abs(p.z)<2.5;
+        // The orbital scan now visits the far side: the opposite hemisphere is
+        // not above this pad even when its projected X/Z happen to match.
+        boolean abovePad=p.y>=-.25&&Math.abs(p.x)<2.5&&Math.abs(p.z)<2.5;
         if(abovePad) minGap=Math.min(minGap,gap);
         boolean atPad=abovePad&&Math.abs(gap)<=.06;
         if (abovePad && Math.abs(gap)<.008 && surfaceSpeed<.3) tightContact++;

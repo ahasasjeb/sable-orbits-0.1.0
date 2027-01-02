@@ -35,6 +35,7 @@ public final class Satellite extends SavedData {
     private int jets;
     private LandingMission landing;
     PlutoBerth plutoBerth; // Local CC survey controller; never re-arm on restart.
+    String plutoParkingLease, plutoTransferLease;
     boolean plutoParking; // Only the verified handoff can arm periodic clearance checks.
 
     public LandingMission landing() { return landing; }
@@ -126,9 +127,19 @@ public final class Satellite extends SavedData {
         return tag;
     }
 
+    void releasePlutoLease() {
+        plutoParking=false;
+        plutoParkingLease=null;
+        plutoTransferLease=null;
+    }
+
+    boolean ownsPlutoTransfer(String lease) {
+        return lease!=null && lease.equals(plutoTransferLease) && plutoBerth==null && mission.equals("rendezvous");
+    }
+
     void configure(UUID target, double radius, double phase) {
         this.target = target;
-        plutoParking = false;
+        releasePlutoLease();
         plutoBerth = null;
         resume();
         attitude = "level";
@@ -157,7 +168,7 @@ public final class Satellite extends SavedData {
     }
 
     void disarm() {
-        plutoParking = false;
+        releasePlutoLease();
         plutoBerth = null;
         cutControl(mission.equals("freefall") ? "freefall" : "coast");
         attitude = "free";
@@ -179,7 +190,7 @@ public final class Satellite extends SavedData {
         // emergency engine cutoff, even on an empty bus.
         if (onMission()) return false;
         boolean hadBerth = plutoBerth != null;
-        plutoParking = false;
+        releasePlutoLease();
         plutoBerth = null;
         if (hadBerth || !mission.equals("freefall")) {
             cutControl("freefall");

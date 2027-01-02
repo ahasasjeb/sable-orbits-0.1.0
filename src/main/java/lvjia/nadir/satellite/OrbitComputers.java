@@ -350,12 +350,47 @@ public final class OrbitComputers implements ILuaAPI {
         var a = access();
         var action = args.optString(0, "status");
         if (a.flight.owner == null || a.flight.onMission()
-                || (!"park".equals(action) && !"status".equals(action) && !"widen".equals(action) && !PlutoBerth.stock(a.body)))
+                || (!"stopTransfer".equals(action) && !"park".equals(action) && !"status".equals(action) && !"widen".equals(action) && !PlutoBerth.stock(a.body)))
             throw new LuaException("Expected a stock Workshop satellite with an onboard computer");
         var f = a.flight;
         var pipeline = a.container.physicsSystem().getPipeline();
         var ctl = f.plutoBerth;
-        if ("status".equals(action)) return ctl == null ? Map.of("stage", "idle") : ctl.status(a.body, pipeline);
+        if ("transfer".equals(action)) {
+            if (ctl!=null || f.ownsPlutoTransfer(f.plutoTransferLease) || f.mission.equals("freefall"))
+                throw new LuaException("Pluto transfer unavailable or released");
+            var self=a.self();
+            var pluto=a.other("pluto");
+            // Same economy cruise and flight command as fly("rendezvous","pluto");
+            // retain its receipt solely for safe handoff/abort from this program.
+            double speed=defaultCruise(self,pluto.center(),pluto.velocity(),self.radius()+pluto.radius()+2,f.power.charge-1);
+            charge(f,4); // avoidance + normal rendezvous
+            f.avoid=true;
+            applyFlight(a,self,"rendezvous",pluto.id(),null,0,speed);
+            f.plutoTransferLease=UUID.randomUUID().toString();
+            return Map.of("stage","transfer","lease",f.plutoTransferLease);
+        }
+        if ("stopTransfer".equals(action)) {
+            if (!f.ownsPlutoTransfer(args.getString(1))) return Map.of("stage","released");
+            return Map.of("stage",f.enterFreefall()?"cutoff":"released");
+        }
+        // Ordinary manual calls need no lease. The ROM always supplies its own
+        // transient generation; check it atomically with every observation/order.
+        int tokenArg=switch(action) {
+            case "move" -> 4; case "still" -> 2;
+            case "status", "sample", "dock", "park", "widen" -> 1;
+            default -> -1;
+        };
+        if (tokenArg>=0 && args.count()>tokenArg) {
+            String lease=args.getString(tokenArg);
+            if (action.equals("status") && f.ownsPlutoTransfer(lease)) return Map.of("stage","transfer");
+            boolean active=ctl!=null && ctl.lease.equals(lease);
+            boolean parked=ctl==null && f.plutoParking && lease.equals(f.plutoParkingLease);
+            if (!active && !(parked && (action.equals("status") || action.equals("widen")))) {
+                if (action.equals("status") || action.equals("widen")) return Map.of("stage","released");
+                throw new LuaException("Survey released");
+            }
+        }
+        if ("status".equals(action)) return ctl == null ? Map.of("stage", f.ownsPlutoTransfer(f.plutoTransferLease)?"transfer":"idle") : ctl.status(a.body, pipeline);
         if ("widen".equals(action)) {
             if (!f.plutoParking || !f.mission.equals("orbit")) return Map.of("stage","released");
             var pluto = a.other("pluto");
@@ -363,14 +398,29 @@ public final class OrbitComputers implements ILuaAPI {
             return Map.of("stage",PlutoBerth.widenIfCurrent(f,pluto.id(),
                     pluto.center().distance(moon.center())+moon.radius()+12));
         }
-        if ("select".equals(action) || "arrive".equals(action) || "move".equals(action)) {
-            if ("arrive".equals(action) && (ctl!=null || !f.mission.equals("rendezvous")
+        boolean survey="survey".equals(action) || "surveyArrive".equals(action);
+        if ("sample".equals(action) || "still".equals(action)) {
+            if (ctl==null) throw new LuaException("Survey released");
+            boolean moving="sample".equals(action);
+            int fov=moving?PlutoSurvey.FOV:args.getInt(1);
+            if (!moving && fov!=44 && fov!=54 && fov!=64) throw new LuaException("Expected a review field of view");
+            if (!ctl.ready(a.body,pipeline,moving)) return Map.of("stage","wait");
+            double cost=exposureCost(f,PlutoSurvey.SIZE,PlutoSurvey.SIZE);
+            try {
+                int id=f.camera.capture(a.solar,a.container,a.body,CameraFrame.Band.OPTICAL,PlutoSurvey.SIZE,PlutoSurvey.SIZE,fov);
+                charge(f,cost);
+                return ctl.exposure(a.body,pipeline,moving,id,fov);
+            } catch (IllegalArgumentException e) { throw new LuaException(e.getMessage()); }
+        }
+        if (survey || "select".equals(action) || "arrive".equals(action) || "move".equals(action)) {
+            if (survey && (ctl!=null || f.mission.equals("freefall"))) throw new LuaException("Survey unavailable or released");
+            if ("surveyArrive".equals(action) && !f.ownsPlutoTransfer(args.getString(1)))
+                throw new LuaException("Rendezvous released");
+            if (("arrive".equals(action) || "surveyArrive".equals(action)) && (ctl!=null || !f.mission.equals("rendezvous")
                     || !a.other("pluto").id().equals(f.destination))) throw new LuaException("Rendezvous released");
             // Moving an existing survey never reacquires a berth released by
             // a simultaneous emergency cutoff, even between two CC calls.
             if ("move".equals(action) && ctl == null) throw new LuaException("Survey released");
-            var face = net.minecraft.core.Direction.byName(args.getString(1));
-            if (face == null) throw new LuaException("Expected up, down, north, south, east or west");
             if (ctl == null) {
                 var pluto = a.solar.find(a.container, Celestial.PLUTO);
                 var charon = a.solar.find(a.container, Celestial.CHARON);
@@ -379,10 +429,17 @@ public final class OrbitComputers implements ILuaAPI {
                         ? Celestial.PLUTO.width() : (int) Math.round(Celestial.PLUTO.side);
                 ctl = new PlutoBerth(pluto, charon, width/2);
             }
-            var error = ctl.select(a.body,pipeline,face,args.getInt(2),args.getInt(3));
+            String error;
+            if (survey) error=ctl.startSurvey(a.body,pipeline);
+            else {
+                var face=net.minecraft.core.Direction.byName(args.getString(1));
+                if (face==null) throw new LuaException("Expected up, down, north, south, east or west");
+                error=ctl.select(a.body,pipeline,face,args.getInt(2),args.getInt(3));
+            }
             if (error != null) throw new LuaException(error);
             if (f.plutoBerth == null) {
                 f.resume();
+                f.releasePlutoLease();
                 f.mission = "coast"; f.attitude = "level"; f.tracking = null; f.avoid = true;
                 f.decide(a.solar,a.container,a.self());
                 f.plutoBerth = ctl;
@@ -394,7 +451,7 @@ public final class OrbitComputers implements ILuaAPI {
             if (error != null) throw new LuaException(error);
         } else if ("park".equals(action)) {
             ctl.park(a.body.getLevel().getGameTime(),"return requested");
-        } else throw new LuaException("Expected status, select, arrive, move, dock, park or widen");
+        } else throw new LuaException("Expected status, transfer, stopTransfer, survey, surveyArrive, sample, still, select, arrive, move, dock, park or widen");
         return ctl.status(a.body,pipeline);
     }
 
@@ -481,6 +538,13 @@ public final class OrbitComputers implements ILuaAPI {
         if ((destination != null || mode.equals("waypoint")) && (speed <= 0 || speed > limit))
             throw new LuaException("Expected speed in (0," + limit + "]");
         charge(f, 3);
+        applyFlight(a,self,mode,destination,command,duration,speed);
+    }
+
+    private static void applyFlight(Access a, SolarSystem.Contact self,String mode,UUID destination,Vector3d command,
+                                    double duration,double speed) {
+        var f=a.flight;
+        f.releasePlutoLease(); // A new accepted pilot order owns the trajectory, even if later switched back.
         if (command != null) f.command.set(command);
         f.burnSeconds = duration;
         f.speed = speed;
@@ -507,6 +571,7 @@ public final class OrbitComputers implements ILuaAPI {
             default -> throw new LuaException("Unknown attitude mode");
         }
         charge(a.flight, 2);
+        a.flight.releasePlutoLease();
         if (pointing != null) a.flight.pointing.set(pointing);
         a.flight.attitude = mode;
         a.flight.tracking = tracking;
@@ -516,6 +581,7 @@ public final class OrbitComputers implements ILuaAPI {
     public final void setAvoidance(boolean enabled) throws LuaException {
         var f = manualControl().flight;
         charge(f, 1);
+        f.releasePlutoLease();
         f.avoid = enabled;
     }
 
