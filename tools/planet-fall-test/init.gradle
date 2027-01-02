@@ -1,0 +1,40 @@
+// Add a fresh-world, dedicated-server probe only when explicitly requested.
+allprojects {
+    layout.buildDirectory = 'build/planet-fall-test'
+    afterEvaluate {
+        sourceSets.main.java.srcDir 'tools/planet-fall-test/java'
+        def game = layout.buildDirectory.dir('world-' + UUID.randomUUID())
+        neoForge.runs.server.gameDirectory.set(game)
+        neoForge.runs.server.jvmArgument '-Xmx1200m'
+        neoForge.runs.server.jvmArgument '-XX:ActiveProcessorCount=2'
+        neoForge.runs.server.systemProperty 'nadir.fall.baseline', project.hasProperty('fallBaseline').toString()
+        def cleanup = tasks.register('cleanFallWorld', Delete) { delete game }
+        tasks.named('runServer').configure {
+            if (!project.hasProperty('fallKeepWorld')) finalizedBy cleanup
+            doFirst {
+                def dir = game.get().asFile
+                if (project.hasProperty('fallSource')) {
+                    // Optional: exercise upgrading a *closed* existing planetary save, in a fresh copy.
+                    project.copy { from project.property('fallSource'); into new File(dir, 'world'); exclude 'session.lock' }
+                }
+                new File(dir, 'config').mkdirs()
+                new File(dir, 'config/fml.toml').text = 'versionCheck=false\nmaxThreads=2\n'
+                new File(dir, 'server.properties').text = '''level-type=sable_orbits:planetary
+level-seed=12619
+server-ip=127.0.0.1
+server-port=0
+pvp=true
+view-distance=2
+simulation-distance=3
+max-tick-time=600000
+sync-chunk-writes=false
+'''
+            }
+            doLast {
+                def label = project.hasProperty('fallBaseline') ? 'FALL_BASELINE' : 'FALL_PASS'
+                if (!new File(game.get().asFile, 'logs/latest.log').text.contains(label))
+                    throw new GradleException("Missing " + label + " in " + game.get().asFile)
+            }
+        }
+    }
+}

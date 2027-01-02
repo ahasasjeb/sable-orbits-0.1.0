@@ -1,0 +1,36 @@
+// Runs only in a disposable validation world, never included in a release JAR.
+allprojects {
+    layout.buildDirectory = 'build/surface-block-test'
+    afterEvaluate {
+        sourceSets.main.java.srcDir 'tools/surface-block-test/java'
+        def world = layout.buildDirectory.dir("world-" + UUID.randomUUID())
+        neoForge.runs.server.gameDirectory.set(world)
+        neoForge.runs.server.jvmArgument '-XX:ActiveProcessorCount=2'
+        neoForge.runs.server.jvmArgument '-Xmx1152m'
+        neoForge.runs.server.systemProperty 'nadir.blocks.baseline', project.hasProperty('blockBaseline').toString()
+        tasks.named('runServer').configure {
+            doFirst {
+                def dir = world.get().asFile
+                def template = project.findProperty('surfaceBlockWorld')
+                if (template) project.copy { from template; into new File(dir, 'world') }
+                new File(dir, 'config').mkdirs()
+                new File(dir, 'config/fml.toml').text = 'versionCheck=false\nmaxThreads=2\n'
+                new File(dir, 'server.properties').text = '''level-type=sable_orbits:planetary
+level-seed=2579
+server-port=0
+server-ip=127.0.0.1
+view-distance=2
+simulation-distance=2
+sync-chunk-writes=false
+max-tick-time=300000
+'''
+            }
+            doLast {
+                def log = new File(world.get().asFile,'logs/latest.log')
+                if (!log.exists() || !log.text.contains('SURFACE_BLOCKS_PASS'))
+                    throw new GradleException('Six-face block checks failed: '+world.get().asFile)
+                project.delete(new File(world.get().asFile,'world')) // only the disposable copy; keep the log
+            }
+        }
+    }
+}

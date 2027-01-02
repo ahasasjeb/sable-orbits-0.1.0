@@ -207,15 +207,9 @@ public final class EarthTerrain {
                 entities.add(copy);
             }
         }
-        // Rotate log and pillar axes while retaining the generated state.
-        if (state.hasProperty(BlockStateProperties.AXIS)) {
-            int axis = state.getValue(BlockStateProperties.AXIS).ordinal();
-            var face = SurfaceFrame.at(x, y, z).up;
-            if (face.getAxis() == Direction.Axis.X) axis = (axis + 2) % 3;
-            else if (face.getAxis() == Direction.Axis.Z && axis != 0) axis = 3 - axis;
-            state = state.setValue(BlockStateProperties.AXIS, Direction.Axis.values()[axis]);
-        }
-        return state;
+        // A plot-space state when the property can physically represent all axes.
+        // Locally upright stairs and plants keep their canonical property values.
+        return SurfaceBlocks.fold(state, SurfaceFrame.at(x, y, z));
     }
 
     // FEATURES chunks have not run neighbour updates. Later features can
@@ -238,7 +232,9 @@ public final class EarthTerrain {
         var bed = chunk.getBlockState(root);
         // A half slab or stair may support a plant in the source chunk but
         // expose an open side after folding. Check the face it will touch.
-        return !bed.is(Blocks.MAGMA_BLOCK) && bed.isFaceSturdy(chunk, root, frame.up);
+        return !bed.is(Blocks.MAGMA_BLOCK) && (SurfaceBlocks.upright(bed)
+                ? bed.isFaceSturdy(chunk, root, net.minecraft.core.Direction.UP)
+                : SurfaceBlocks.fold(bed, frame).isFaceSturdy(chunk, root, frame.up));
     }
 
     void biomes(CompoundTag section, int x, int y, int z) {

@@ -1,0 +1,52 @@
+// Dedicated, local-only test launcher. Each supplied world is a disposable copy.
+allprojects {
+    layout.buildDirectory = 'build/planet-rapier-test'
+    afterEvaluate {
+        sourceSets.main.java.srcDir 'tools/planet-rapier-test/java'
+        def root = file(project.property('rapierWorld'))
+        neoForge.runs.server.gameDirectory.set(root)
+        neoForge.runs.server.jvmArgument '-XX:ActiveProcessorCount=2'
+        neoForge.runs.server.jvmArgument '-Xmx1100m'
+        neoForge.runs.server.jvmArgument '-XX:+UseSerialGC'
+        neoForge.runs.server.systemProperty 'nadir.rapier.test','true'
+        neoForge.runs.server.systemProperty 'nadir.rapier.moonDiagnostic',project.hasProperty('rapierMoonDiagnostic').toString()
+        neoForge.runs.server.systemProperty 'nadir.rapier.reload',project.hasProperty('rapierReload').toString()
+        tasks.named('runServer').configure {
+            doFirst {
+                def marker = new File(root, '.nadir-disposable-rapier-world')
+                def scope = project.hasProperty('rapierMoonDiagnostic') ? 'earth+strict-moon' : 'earth'
+                def tempWorld = new File(root,'world')
+                if (project.hasProperty('rapierReload')) {
+                    if (!marker.isFile() || marker.text.trim() != scope || !new File(tempWorld,'level.dat').isFile())
+                        throw new GradleException('Reload requires the same scope and disposable rapierWorld from the first run.')
+                } else {
+                    def template = file(project.property('rapierTemplate')).canonicalFile
+                    if (!new File(template,'level.dat').isFile() || fileTree(new File(template,'playerdata')).matching { include '*.dat' }.files)
+                        throw new GradleException('Use a closed, player-free test template.')
+                    if (root.canonicalFile.toPath().startsWith(template.toPath()) || root.exists() && root.listFiles().length != 0)
+                        throw new GradleException('First run requires a fresh, empty directory outside the test template.')
+                    root.mkdirs()
+                    project.copy { from template; exclude 'session.lock'; into tempWorld }
+                    marker.text = scope + '\n'
+                }
+                new File(root, 'config').mkdirs()
+                new File(root,'config/fml.toml').text = 'versionCheck=false\nmaxThreads=2\n'
+                new File(root,'eula.txt').text = 'eula=true\n'
+                new File(root,'server.properties').text = '''level-type=sable_orbits:planetary
+server-ip=127.0.0.1
+server-port=0
+online-mode=false
+enforce-secure-profile=false
+view-distance=2
+simulation-distance=2
+sync-chunk-writes=false
+max-tick-time=180000
+'''
+            }
+            doLast {
+                if (!new File(root,'logs/latest.log').text.contains('NATIVE_CONTACT_RESULT PASS'))
+                    throw new GradleException('Native contacts failed; see '+root)
+            }
+        }
+    }
+}

@@ -1,0 +1,29 @@
+// Export the official NeoForge dev launchers so independent clients can join one real server.
+// All probes stay in a separate build directory; no test overlay is shipped.
+allprojects { p ->
+    layout.buildDirectory = 'build/planet-client-test'
+    afterEvaluate {
+        ['planet-client-test','planet-camera-test','surface-motion-test'].each { name ->
+            sourceSets.main.java.srcDir("tools/${name}/java")
+            sourceSets.main.resources.srcDir("tools/${name}/resources")
+        }
+        tasks.register('preparePlanetClientChecks') { t ->
+            def runs = ['server':'runServer', 'client':'runClient'].collectEntries { k,v -> [(k):tasks.named(v).get()] }
+            dependsOn tasks.named('classes')
+            runs.values().each { run -> dependsOn run.taskDependencies.getDependencies(run) }
+            doLast {
+                def data = runs.collectEntries { k,run ->
+                    // RunGameTask normally wires these in exec(). No game JVM is started here.
+                    def jvm=run.allJvmArgs
+                    def cp=(run.classpath+run.classpathProvider).asPath
+                    def program=[*run.args,*run.argumentProviders.collectMany { it.asArguments().toList() }]
+                    def argv=[run.javaLauncher.get().executablePath.asFile.absolutePath,*jvm,'-cp',cp,run.mainClass.get(),*program]
+                    [(k):[argv:argv.collect { it.toString() },env:run.environmentProperty.getOrElse([:])]]
+                }
+                def path = layout.buildDirectory.file("launch.json").get().asFile
+                path.parentFile.mkdirs()
+                path.text=groovy.json.JsonOutput.toJson(data)
+            }
+        }
+    }
+}

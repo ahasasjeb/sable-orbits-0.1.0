@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -120,6 +121,13 @@ public final class SurfaceWalker {
         return new Vector3d(value.x, value.y, value.z);
     }
 
+    /** Vanilla tests climbability at the base of the player. Our position is the
+     * centre of the rounded foot; sample just inside its bottom in the plot. */
+    static BlockPos standingCell(Vector3d foot, Vector3d up) {
+        double d = RADIUS - 1e-5;
+        return BlockPos.containing(foot.x - d * up.x, foot.y - d * up.y, foot.z - d * up.z);
+    }
+
     public boolean travel(Player player, Vec3 input, boolean jumping) {
         var surface = surface(player);
         var movement = (EntityMovementExtension) player;
@@ -162,6 +170,7 @@ public final class SurfaceWalker {
         var wish = forward.mul(input.z).fma(input.x, left);
         if (flying) wish.fma((jumping ? 1 : 0) - (player.isShiftKeyDown() ? 1 : 0), oldUp);
         if (wish.lengthSquared() > 1) wish.normalize();
+        boolean onLadder = false;
         if (flying) {
             velocity.lerp(wish.mul(player.getAbilities().getFlyingSpeed() * (player.isSprinting() ? 18 : 10)), .55);
         } else {
@@ -180,9 +189,33 @@ public final class SurfaceWalker {
                 normalSpeed *= 1 - .65 * drag;
                 player.resetFallDistance();
             }
+            var base = standingCell(position, oldUp);
+            onLadder = player.level().getBlockState(base).is(Blocks.LADDER);
+            if (onLadder) {
+                // Keep sliding and sneaking relative to local gravity, not world Y.
+                normalSpeed = Math.max(normalSpeed, player.isSuppressingSlidingDownLadder() ? 0 : -.15);
+                // Limit each tangent component just as vanilla limits X and Z.
+                var frame = SurfaceFrame.at(anchor, base);
+                var east = tangent(new Vector3d(frame.east.getStepX(), frame.east.getStepY(), frame.east.getStepZ()), oldUp);
+                var south = east.cross(oldUp, new Vector3d());
+                double x = Math.clamp(velocity.dot(east), -.15, .15);
+                double z = Math.clamp(velocity.dot(south), -.15, .15);
+                velocity.set(east).mul(x).fma(z, south);
+                player.resetFallDistance();
+            }
             velocity.fma(Math.max(-3, normalSpeed), oldUp);
         }
+        // resolve() removes the velocity into actual colliders. A rejected
+        // tangent component is the local equivalent of vanilla horizontalCollision:
+        // pressing air in the same ladder cell must not make the player climb.
+        var beforeLadderMove = onLadder ? new Vector3d(velocity) : null;
         boolean grounded = move(player.level(), position, velocity, oldUp, player.getBbHeight());
+        boolean climb = false;
+        if (onLadder) {
+            beforeLadderMove.sub(velocity);
+            beforeLadderMove.fma(-beforeLadderMove.dot(oldUp), oldUp);
+            climb = jumping || beforeLadderMove.lengthSquared() > 1e-10;
+        }
         var nextUp = PlanetAtlas.up(position.sub(origin, new Vector3d()));
         if (!grounded && player.onGround() && !jumping && !flying) {
             // A tangent step can leave a convex ridge, especially on a light moon.
@@ -199,6 +232,10 @@ public final class SurfaceWalker {
         if (grounded) {
             velocity.fma(-velocity.dot(oldUp), oldUp);
             turn.transform(velocity);
+        }
+        if (climb && player.level().getBlockState(standingCell(position, nextUp)).is(Blocks.LADDER)) {
+            velocity.fma(.2 - velocity.dot(nextUp), nextUp);
+            grounded = false;
         }
         rotation.set(pose.orientation());
         aim(player, rotation.transform(look), false);

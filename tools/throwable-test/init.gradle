@@ -1,0 +1,30 @@
+// Runs unmodified item use in real worlds. No test classes enter the shipped jar.
+allprojects {
+    layout.buildDirectory = 'build/throwable-test'
+    afterEvaluate {
+        sourceSets.main.java.srcDir 'tools/throwable-test/java'
+        def game = layout.buildDirectory.dir("world-" + UUID.randomUUID())
+        neoForge.runs.server.gameDirectory.set(game)
+        neoForge.runs.server.jvmArgument '-XX:ActiveProcessorCount=2'
+        neoForge.runs.server.jvmArgument '-Xmx1280m'
+        neoForge.runs.server.systemProperty 'nadir.throw.baseline', project.hasProperty('throwBaseline').toString()
+        neoForge.runs.server.systemProperty 'nadir.throw.fishing', project.hasProperty('throwFishing').toString()
+        tasks.named('runServer').configure {
+            doFirst {
+                def dir = game.get().asFile
+                if (project.hasProperty('throwSource')) {
+                    // A closed, disposable fixture world may be copied, never edited in place.
+                    project.copy { from project.property('throwSource'); into new File(dir, 'world'); exclude 'session.lock' }
+                }
+                new File(dir, 'config').mkdirs()
+                new File(dir, 'config/fml.toml').text = 'versionCheck=false\nmaxThreads=2\n'
+                new File(dir, 'server.properties').text = "level-type=" + (project.hasProperty('throwNormal') ? 'minecraft:normal' : 'sable_orbits:planetary') + "\n" +
+                    'level-seed=12619\nserver-ip=127.0.0.1\nserver-port=0\nview-distance=3\nsimulation-distance=3\nmax-tick-time=600000\nsync-chunk-writes=false\n'
+            }
+            doLast {
+                if (!new File(game.get().asFile, 'logs/latest.log').text.contains('THROWABLE_PASS'))
+                    throw new GradleException('Throw validation failed: '+game.get().asFile)
+            }
+        }
+    }
+}

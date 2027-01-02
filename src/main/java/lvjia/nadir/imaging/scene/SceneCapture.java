@@ -111,7 +111,7 @@ public final class SceneCapture {
             worldPose.position.y = OrbitalSpace.offset(level, eye.y);
         }
         boolean planetary = PlanetaryWorld.isSurface(level);
-        var parent = new FrozenVolume(worldPose, level.getMinBuildHeight(), level.getHeight(), null, null, null, false);
+        var parent = new FrozenVolume(worldPose, level.getMinBuildHeight(), level.getHeight(), null, null, null, false, null);
         // getChunks() only exposes the current visible holder map. Never invoke getChunk(), add
         // tickets, join a chunk future, or render Sable's storage coordinates as real-space blocks.
         var holders = ((CameraChunkAccess) level.getChunkSource().chunkMap).sableOrbits$cameraChunks();
@@ -183,7 +183,10 @@ public final class SceneCapture {
             }
             boolean orbitalEarth = planetary && type == Celestial.EARTH
                     && eye.distanceSquared(Celestial.center(body, body.logicalPose())) > .75 * type.width() * type.width();
-            var volume = new FrozenVolume(pose, level.getMinBuildHeight(), level.getHeight(), kit, left, right, orbitalEarth);
+            // Freeze only the immutable plot-space center, never a Level/body on the CPU worker.
+            var anchor = body.getPlot().getCenterBlock();
+            var volume = new FrozenVolume(pose, level.getMinBuildHeight(), level.getHeight(), kit, left, right, orbitalEarth,
+                    planetary && lvjia.nadir.world.PlanetAtlas.frame(level, anchor) != null ? anchor.immutable() : null);
             for (var holder : body.getPlot().getLoadedChunks()) volume.capture(holder.getChunk(), view, loaded, budget);
             if (!volume.empty()) { budget.add(1024); volumes.add(volume); }
         }
@@ -267,7 +270,10 @@ public final class SceneCapture {
     }
 
     /** Dynamic shapes may query neighbours and block entities. This view only touches loaded data. */
-    private record LoadedOnly(ServerLevel level, ServerSubLevelContainer container) implements BlockAndTintGetter {
+    private record LoadedOnly(ServerLevel level, ServerSubLevelContainer container) implements BlockAndTintGetter, lvjia.nadir.world.SurfaceFrame.View {
+        @Override public lvjia.nadir.world.SurfaceFrame sableOrbits$surfaceFrame(BlockPos pos) {
+            return lvjia.nadir.world.SurfaceFrame.at(level, pos);
+        }
         private LevelChunk chunk(BlockPos pos) {
             var p = new ChunkPos(pos);
             return container != null && container.inBounds(p) ? container.getChunk(p) : level.getChunkSource().getChunkNow(p.x, p.z);

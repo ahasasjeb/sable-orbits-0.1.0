@@ -1,0 +1,38 @@
+// Add a fresh-world, dedicated-server probe only when explicitly requested.
+allprojects {
+    layout.buildDirectory = 'build/planet-granular-test'
+    afterEvaluate {
+        sourceSets.main.java.srcDir 'tools/planet-granular-test/java'
+        def game = layout.buildDirectory.dir('world-' + UUID.randomUUID())
+        neoForge.runs.server.gameDirectory.set(game)
+        neoForge.runs.server.jvmArgument '-XX:ActiveProcessorCount=2'
+        neoForge.runs.server.systemProperty 'nadir.granular.baseline', project.hasProperty('granularBaseline').toString()
+        def cleanup = tasks.register('cleanGranularWorld', Delete) { delete game }
+        tasks.named('runServer').configure {
+            if (!project.hasProperty('granularKeepWorld')) finalizedBy cleanup
+            doFirst {
+                def dir = game.get().asFile
+                if (project.hasProperty('granularSource')) {
+                    // Optional: exercise upgrading a *closed* existing planetary save, in a fresh copy.
+                    project.copy { from project.property('granularSource'); into new File(dir, 'world'); exclude 'session.lock' }
+                }
+                new File(dir, 'config').mkdirs()
+                new File(dir, 'config/fml.toml').text = 'versionCheck=false\nmaxThreads=2\n'
+                new File(dir, 'server.properties').text = '''level-type=sable_orbits:planetary
+level-seed=12619
+server-ip=127.0.0.1
+server-port=0
+view-distance=2
+simulation-distance=3
+max-tick-time=600000
+sync-chunk-writes=false
+'''
+            }
+            doLast {
+                def label = project.hasProperty('granularBaseline') ? 'GRANULAR_BASELINE' : 'GRANULAR_PASS'
+                if (!new File(game.get().asFile, 'logs/latest.log').text.contains(label))
+                    throw new GradleException("Missing " + label + " in " + game.get().asFile)
+            }
+        }
+    }
+}

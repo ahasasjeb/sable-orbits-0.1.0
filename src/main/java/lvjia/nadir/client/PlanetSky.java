@@ -9,8 +9,6 @@ import lvjia.nadir.world.CloudLayer;
 import lvjia.nadir.world.EarthClouds;
 import lvjia.nadir.world.PlanetAtlas;
 import lvjia.nadir.world.PlanetDaylight;
-import lvjia.nadir.world.SurfaceWalker;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
@@ -80,15 +78,8 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
     void prepare(ClientLevel level, ViewportEvent.ComputeCameraAngles event) {
         var entity = event.getCamera().getEntity();
         float partial = (float) event.getPartialTick();
-        if (entity instanceof Player player) {
-            var surface = SurfaceWalker.surface(player);
-            if (surface != null) {
-                var view = new Quaternionf().rotationYXZ((float) Math.toRadians(180 - event.getYaw()),
-                        (float) Math.toRadians(-event.getPitch()), 0);
-                var localUp = view.transformInverse(SurfaceWalker.interpolatedUp(surface, player, partial).get(new Vector3f()));
-                event.setRoll((float) Math.toDegrees(Math.atan2(localUp.x, localUp.y)));
-            }
-        }
+        var cameraFrame = ((SurfaceCamera.Source) event.getCamera()).nadir$cameraFrame();
+        if (cameraFrame != null) event.setRoll(cameraFrame.roll(event.getYaw(), event.getPitch()));
         Vec3 eye = SpaceRenderer.orbitalEye(level, entity.getEyePosition(partial));
         bodies = SpaceRenderer.frame(level, partial, true);
         nearest = null;
