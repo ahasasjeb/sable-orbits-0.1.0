@@ -1,0 +1,4 @@
+{
+  "required": true, "minVersion":"0.8", "package":"lvjia.nadir.planetqa.cart.mixin", "compatibilityLevel":"JAVA_21",
+  "client":["CartModelProbe"], "injectors":{"defaultRequire":1}
+}

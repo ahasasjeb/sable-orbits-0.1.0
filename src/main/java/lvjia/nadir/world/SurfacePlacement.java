@@ -30,7 +30,12 @@ public final class SurfacePlacement {
 
     public static Direction horizontal(BlockPlaceContext ctx, Direction original) {
         var f=SurfaceFrame.at(ctx.getLevel(),ctx.getClickedPos());
-        if(f==SurfaceFrame.TOP || ctx.getPlayer()==null) return original;
+        return f==SurfaceFrame.TOP ? original : horizontalOnPlot(ctx, original, f);
+    }
+
+    /** A top-face planet plot can itself be rotated in world space. */
+    public static Direction horizontalOnPlot(BlockPlaceContext ctx, Direction original, SurfaceFrame f) {
+        if (f==null || ctx.getPlayer()==null) return original;
         var tangent=tangent(ctx,f);
         if(tangent==null) return original;
         double x=tangent.x,z=tangent.z;

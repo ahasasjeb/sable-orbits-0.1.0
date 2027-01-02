@@ -27,3 +27,15 @@ Add `--check-snowball` to either the planetary or ordinary two-client motion run
 Add `--check-camera` to that motion command to reuse the connected actor for the ordinary or planetary F5/aim check as a separate final phase. It writes `camera-extra.txt` after gait (and any requested snowball observation) has finished; no earlier assertion or result is replaced.
 
 With `--case blocks --garden-sign`, the flower/control pair is followed by three first-person framebuffer captures. The server moves the real actor in front of one standing oak sign (magenta NADIR), behind that same sign (cyan BACK), and in front of an adjacent wall sign (red WALL). Each capture waits for the correct signed viewpoint, compiled mesh and stable aim; it counts the expected ink in the central region rather than treating a synced block entity as a visible label. Inspect all three PNGs for readable glyphs and a correctly oriented wood model; per-view results are kept even if another view fails.
+
+### Two players and a minecart
+
+```sh
+python3 tools/planet-client-test/run.py --case minecart --world planetary --clients 2 --limit 900
+NADIR_QA_FACE=underside python3 tools/planet-client-test/run.py --case minecart --world planetary --clients 2 --limit 900
+python3 tools/planet-client-test/run.py --case minecart --world ordinary --clients 2 --limit 900
+```
+
+A dedicated server builds a real powered track on the Earth plot (or a flat platform in the ordinary control). It places the cart using the vanilla minecart item, not a raw entity teleport. The actor must put its own crosshair over the cart and use it; the peer must receive both the same cart UUID and its player passenger. The actor uses F5 and then the ordinary dismount key. Backing redstone, not forced cart speed, drives the measured trip. The probes inspect the stock cart model's submitted basis, the seated player model, the camera and picking origin, and the server's actual dismount. The output directory retains `qa-result.txt`, per-client receipts and real game framebuffer PNGs. Connection readiness alone is not a pass. These are behavioral checks, not FPS measurements or a guarantee of continuity across a cube edge.
+
+A late-joining peer can receive the cart and rail blocks before Sable finishes compiling the plot mesh. `observer-second-view`, when present, records a normal move to the vacated boarding pad. It does not force a chunk reload or mark any mesh compiled. `sameFrame` counts actual cart and seated-player model submissions in the same rendered frame; `emptyBackingBoth` records how often that happened while the physical air section lacked a mesh and the true rail section had one. The two `*-rear.png` screenshots wait until the train has travelled at least 3.5 blocks so the stationary launch backstop does not cover the vehicle.

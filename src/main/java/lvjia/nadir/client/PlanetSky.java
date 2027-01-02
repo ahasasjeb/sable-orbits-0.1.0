@@ -1,5 +1,9 @@
 package lvjia.nadir.client;
 
+import lvjia.nadir.world.SurfaceFrame;
+import lvjia.nadir.world.rail.PlanetCartTrack;
+import net.minecraft.world.entity.vehicle.AbstractMinecart;
+import dev.ryanhcode.sable.mixinhelpers.camera.camera_rotation.EntitySubLevelRotationHelper;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import lvjia.nadir.network.SystemSnapshot.Entry;
@@ -80,6 +84,14 @@ public final class PlanetSky extends DimensionSpecialEffects.OverworldEffects {
         float partial = (float) event.getPartialTick();
         var cameraFrame = ((SurfaceCamera.Source) event.getCamera()).nadir$cameraFrame();
         if (cameraFrame != null) event.setRoll(cameraFrame.roll(event.getYaw(), event.getPitch()));
+        else if (entity.getVehicle() instanceof AbstractMinecart cart
+                && EntitySubLevelRotationHelper.shouldCameraRotate()) {
+            // Mounted view angles are local to the plot; Sable applies its full render orientation
+            // *after* this event. Its existing eye-pivot interpolation and F5 clip remain untouched.
+            var face = PlanetCartTrack.frame(cart);
+            if (face != null && face != SurfaceFrame.TOP)
+                event.setRoll(SurfaceCamera.roll(Vec3.atLowerCornerOf(face.up.getNormal()),event.getYaw(),event.getPitch()));
+        }
         Vec3 eye = SpaceRenderer.orbitalEye(level, entity.getEyePosition(partial));
         bodies = SpaceRenderer.frame(level, partial, true);
         nearest = null;

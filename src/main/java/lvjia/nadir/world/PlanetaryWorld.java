@@ -2,6 +2,7 @@ package lvjia.nadir.world;
 
 import dev.ryanhcode.sable.Sable;
 import lvjia.nadir.world.motion.SurfaceThrows;
+import lvjia.nadir.world.rail.PlanetCartTrack;
 import lvjia.nadir.world.motion.SurfaceFloat;
 import lvjia.nadir.Nadir;
 import lvjia.nadir.gravity.GravityFields;
@@ -17,6 +18,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -92,6 +94,9 @@ public final class PlanetaryWorld {
         Entity entity = event.getEntity();
         Level level = entity.level();
         if (!entity.isAlive() || entity.isPassenger() || !Nadir.isSpace(level)) return;
+        // A retained minecart is stored IN its Sable plot. Its coordinates are not orbital
+        // world coordinates: rebasing them, or applying another body impulse, moves the rails out from under it.
+        if (entity instanceof AbstractMinecart cart && PlanetCartTrack.frame(cart) != null) return;
         if (!level.isClientSide) OrbitalSpace.wrap(entity);
         boolean remote = level.isClientSide && !entity.isControlledByLocalInstance();
         if (!isSurface(level) || (remote && !(entity instanceof SurfaceThrows.Falling))

@@ -38,6 +38,10 @@ public record SurfaceCamera(Vec3 footCenter, Vec3 up) {
     }
 
     public float roll(float yaw, float pitch) {
+        return roll(up,yaw,pitch);
+    }
+
+    public static float roll(Vec3 up,float yaw,float pitch) {
         var view = new Quaternionf().rotationYXZ((float) Math.toRadians(180 - yaw), (float) Math.toRadians(-pitch), 0);
         var local = view.transformInverse(new Vector3f((float) up.x, (float) up.y, (float) up.z));
         return (float) Math.toDegrees(Math.atan2(local.x, local.y));
