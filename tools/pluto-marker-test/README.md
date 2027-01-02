@@ -5,6 +5,7 @@ Run on the candidate with the ROM modules actually installed:
 ```bash
 ./gradlew --no-configuration-cache -Pcc -I tools/pluto-marker-test/init.gradle runServer
 ./gradlew --no-configuration-cache -Pcc -PplutoMission -I tools/pluto-marker-test/init.gradle runServer
+./gradlew --no-configuration-cache -Pcc -PplutoEmpty -I tools/pluto-marker-test/init.gradle runServer
 ./gradlew --no-configuration-cache -Pcc -PplutoCutoff -I tools/pluto-marker-test/init.gradle runServer
 ```
 
@@ -22,6 +23,14 @@ JARs. Game files and PNG evidence are kept in a new directory under the test bui
   marker ambiguity, and the unmarked pad. Each received PNG is saved unchanged. RGB can
   identify a rendered color/shape, not prove a block registry ID when two
   materials share the same Minecraft map color.
+* **Moving survey** (mission and empty runs): launch near Pluto on the opposite side
+  from a private prepared pad. Observe the real craft in Pluto's rotating frame
+  each game tick, and record each shutter's frozen eye and forward axis. Verify
+  actual angular travel around two distinct planes, non-hovering transverse motion,
+  lens alignment between exposures, and at least 80 ticks between survey photos.
+  Candidate review must follow the moving survey, not interrupt it. `-PplutoEmpty`
+  paints a filled blue square instead of a cross and verifies safe parking without
+  a false landing. The observer cannot steer the mission or tell the CC where to look.
 * **Mission run**: boots the shipping `orbits/pluto` program, not a scripted
   solution in the harness. Pad coordinates, materials, geometry, and
   ground truth are private to the observer. It measures low-speed touchdown
@@ -31,7 +40,8 @@ JARs. Game files and PNG evidence are kept in a new directory under the test bui
   photographic detection and are not inputs into navigation. Both the candidate and
   independent confirmation photos taken by the mission itself are exported unchanged.
 
-* **Emergency-cutoff run**: the same real CC selects a berth, parks, and cuts the
+* **Emergency-cutoff run**: the real CC first starts and cancels a moving survey;
+  stale survey exposures, arrival and move must all be refused. It then selects a berth, parks, and cuts the
   engines. Stale arrival, move, and orbit-widen requests must not reacquire the
   craft. An authorized parking monitor may run; after the pilot replaces that
   orbit, even with the same primary, the old monitor has no authority. A new

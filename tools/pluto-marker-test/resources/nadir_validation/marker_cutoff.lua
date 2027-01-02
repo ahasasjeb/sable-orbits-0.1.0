@@ -17,6 +17,41 @@ local ok,err=pcall(function()
     assert(protected=="unchanged" or protected=="expanded","authorized guard rejected")
     note("authorized parked guard: "..protected)
   end
+  -- Interrupt the moving survey itself. An explicit take-control command must
+  -- also revoke the new shutter/arrival operations, without spending energy.
+  local transfer=orbit.plutoBerth("transfer").lease
+  assert(orbit.plutoBerth("status",transfer).stage=="transfer")
+  orbit.fly("coast")
+  assert(orbit.plutoBerth("stopTransfer",transfer).stage=="released" and orbit.telemetry().mode=="coast")
+  local retry=orbit.plutoBerth("transfer").lease
+  assert(retry~=transfer and orbit.plutoBerth("stopTransfer",transfer).stage=="released")
+  assert(orbit.plutoBerth("status",retry).stage=="transfer")
+  assert(orbit.plutoBerth("stopTransfer",retry).stage=="cutoff" and orbit.telemetry().mode=="freefall")
+  orbit.fly("coast")
+  note("a released transit cannot cut pilot coast or a new transfer")
+  local handoff=orbit.plutoBerth("transfer").lease
+  local first=orbit.plutoBerth("surveyArrive",handoff)
+  assert(first.stage=="survey" and type(first.lease)=="string")
+  assert(not pcall(orbit.plutoBerth,"survey"),"second tab replaced active survey")
+  sleep(.25)
+  orbit.fly("freefall")
+  assert(orbit.plutoBerth("status").stage=="idle" and orbit.telemetry().mode=="freefall")
+  for _,args in ipairs({{"sample"},{"still",44},{"move","up",0,0},{"surveyArrive"}}) do
+    assert(not pcall(orbit.plutoBerth,table.unpack(args)),"stale "..args[1].." accepted")
+  end
+  assert(orbit.plutoBerth("widen").stage=="released" and orbit.telemetry().mode=="freefall")
+  note("revoked moving survey; stale sample/still/move/arrive denied")
+  orbit.fly("coast")
+  local second=orbit.plutoBerth("survey")
+  assert(second.lease~=first.lease and orbit.plutoBerth("status",second.lease).stage=="survey")
+  assert(orbit.plutoBerth("status",first.lease).stage=="released")
+  for _,args in ipairs({{"park",first.lease},{"sample",first.lease},{"still",44,first.lease},
+      {"dock",first.lease},{"move","up",0,0,first.lease}}) do
+    assert(not pcall(orbit.plutoBerth,table.unpack(args)),"old lease acquired "..args[1])
+  end
+  assert(orbit.plutoBerth("status",second.lease).stage=="survey")
+  orbit.fly("freefall")
+  note("fresh owner retained after stale park, shutter, move and dock")
   normalPark()
   orbit.fly("freefall")
   assert(orbit.plutoBerth("widen").stage=="released" and orbit.telemetry().mode=="freefall")

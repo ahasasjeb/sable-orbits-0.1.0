@@ -23,7 +23,7 @@ import java.util.Map;
  * Position and velocity are measured; only Satellite.burn applies a linear impulse.
  */
 final class PlutoBerth {
-    enum Stage { RISE, TURN, APPROACH, HOVER, DESCENT, CONTACT, ASCENT, PARK }
+    enum Stage { SURVEY, SURVEY_DONE, RISE, TURN, APPROACH, HOVER, DESCENT, CONTACT, ASCENT, PARK }
     static final int LIMIT = Celestial.PLUTO.width() / 2 - 2;
     static final double STANDOFF = 24, MAX_ENTRY_SPEED = 5;
     static final int DWELL = 100;
@@ -36,6 +36,12 @@ final class PlutoBerth {
     private BlockPos pad;
     private long stable = -1, entered, lastGuard = Long.MIN_VALUE;
     private boolean parkAfterLift;
+    // Transient run identity, never persisted. Old CC coroutines cannot affect a replacement.
+    final String lease=java.util.UUID.randomUUID().toString();
+    private PlutoSurvey survey;
+    private final Vector3d localR=new Vector3d(), localV=new Vector3d(), localView=new Vector3d();
+    private final Vector3d cameraRay=new Vector3d(), transportedUp=new Vector3d();
+    private long lastReview=Long.MIN_VALUE;
     private final TouchdownWindow touchdown = new TouchdownWindow();
     private double parkedRadius, gap = Double.NaN, normalSpeed, drift, offset;
     private final Vector3d normal = new Vector3d(), chartUp = new Vector3d(), berth = new Vector3d();
@@ -90,12 +96,24 @@ final class PlutoBerth {
         return computers==1;
     }
 
+    String startSurvey(ServerSubLevel ship, PhysicsPipeline pipeline) {
+        if (survey!=null || !measure(ship,pipeline) || r.length()>135 || rv.length()>MAX_ENTRY_SPEED || r.length()<1)
+            return "slow Pluto rendezvous required";
+        planet.logicalPose().orientation().transformInverse(localR.set(r));
+        survey=new PlutoSurvey(localR);
+        set(Stage.SURVEY,ship.getLevel().getGameTime());
+        return null;
+    }
+
+    private boolean scanning() { return stage==Stage.SURVEY || stage==Stage.SURVEY_DONE; }
+
     String select(ServerSubLevel ship, PhysicsPipeline pipeline, Direction side, int x, int y) {
         if (Math.abs((long)x) > LIMIT || Math.abs((long)y) > LIMIT) return "outside survey chart";
         if (stage == Stage.DESCENT || stage == Stage.CONTACT || stage == Stage.ASCENT) return "docking cycle busy";
         if (!measure(ship, pipeline)) return "Pluto or Charon unavailable";
         if (r.length() > 135 || rv.length() > MAX_ENTRY_SPEED) return "slow rendezvous required";
         boolean adjacent = stage == Stage.HOVER && reason.isEmpty() && face == side && surfaceSpeed < .5;
+        if (stage==Stage.SURVEY) return "finish orbital survey first";
         face = side; u = x; v = y; pad = null; reason = "";
         uAxis = face.getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
         vAxis = face.getAxis() == Direction.Axis.Y ? Direction.SOUTH : Direction.UP;
@@ -141,6 +159,17 @@ final class PlutoBerth {
         moonClear = .5*Math.sqrt(sx*sx+sy*sy+sz*sz) + 1.8 + 3;
         parkedRadius = Math.max(70, moonR.length()*1.35 + moonClear + 12);
         chart();
+        if (scanning()) {
+            // The actual camera lens is offset from this stock kit's COM.
+            cameraRay.set(Celestial.center(planet,planet.logicalPose())).sub(SatelliteCamera.eye(ship)).normalize();
+            normal.set(cameraRay).negate();
+            planet.logicalPose().orientation().transformInverse(localView.set(normal));
+            if (transportedUp.lengthSquared()<.5) ship.logicalPose().orientation().transform(transportedUp.set(0,1,0));
+            transportedUp.fma(-transportedUp.dot(normal),normal);
+            if (transportedUp.lengthSquared()<1e-8)
+                transportedUp.set(Math.abs(normal.y)<.8?0:1,Math.abs(normal.y)<.8?1:0,0).orthogonalize(normal);
+            chartUp.set(transportedUp.normalize());
+        }
         to.set(spin).cross(r);
         desired.set(rv).sub(to);
         surfaceSpeed = desired.length();
@@ -252,8 +281,38 @@ final class PlutoBerth {
                 .conjugate().mul(inverse.set(ship.logicalPose().orientation()).conjugate());
     }
 
+    private double alignment(ServerSubLevel ship) {
+        return ship.logicalPose().orientation().transform(to.set(0,0,-1)).dot(cameraRay);
+    }
+
+    boolean ready(ServerSubLevel ship, PhysicsPipeline pipe, boolean moving) {
+        if (!measure(ship,pipe)) return false;
+        long now=ship.getLevel().getGameTime();
+        if (moving) return stage==Stage.SURVEY && survey.due(now,localView,alignment(ship));
+        return stage==Stage.HOVER && reason.isEmpty() && offset<=.45 && surfaceSpeed<=.3 && aligned(ship)
+                && (lastReview==Long.MIN_VALUE || now-lastReview>=40);
+    }
+
+    Map<String,Object> exposure(ServerSubLevel ship, PhysicsPipeline pipe, boolean moving, int id, double fov) {
+        // Called immediately after accepting a shutter on the same server-thread tick.
+        long now=ship.getLevel().getGameTime();
+        Map<String,Object> result=new java.util.HashMap<>(status(ship,pipe));
+        if (moving) survey.exposed(now,localView); else lastReview=now;
+        result.put("stage","sample"); result.put("id",id); result.put("tick",now);
+        result.put("reticles",PlutoSurveyChart.reticles(planet,ship,half,fov,moving?null:face,u,v));
+        return result;
+    }
+
     Map<String,Object> status(ServerSubLevel ship, PhysicsPipeline pipeline) {
         if (!measure(ship,pipeline)) return Map.of("stage","unavailable");
+        if (scanning()) {
+            long now=ship.getLevel().getGameTime();
+            return Map.ofEntries(Map.entry("stage",stage.name().toLowerCase(Locale.ROOT)), Map.entry("reason",reason),
+                    Map.entry("tick",now),Map.entry("pass",survey.pass()),Map.entry("arc",survey.degrees()),
+                    Map.entry("surveyRadius",parkedRadius),Map.entry("frames",survey.frames()),Map.entry("lease",lease),
+                    Map.entry("alignment",alignment(ship)),Map.entry("sampleDue",survey.due(now,localView,alignment(ship))),
+                    Map.entry("moonGap",r.distance(moonR)-moonClear+3));
+        }
         // Normalized reticle of the current fixed chart cell only. The camera
         // and chart are independent of the existence/identity of a marker.
         var fixed = new Vector3d(center).add(ground).sub(SatelliteCamera.eye(ship));
@@ -282,7 +341,7 @@ final class PlutoBerth {
         double phase = Math.atan2(Math.hypot(r.y,r.z),r.x);
         flight.configure(planet.getUniqueId(),parkedRadius,phase);
         flight.inclination=i; flight.eccentricity=.001;
-        flight.plutoParking=true;
+        flight.plutoParking=true; flight.plutoParkingLease=lease;
         flight.dirty(); // configure clears this transient controller and restores level + normal avoidance
     }
 
@@ -310,10 +369,20 @@ final class PlutoBerth {
         }
         if (stage != Stage.PARK && stage != Stage.ASCENT && flight.power.charge < 1800) park(now,"return reserve");
         if (stage != Stage.PARK && stage != Stage.HOVER && stage != Stage.CONTACT
-                && now-entered>3200) park(now,"berth timeout");
+                && now-entered>(scanning()?12000:3200)) park(now,"berth timeout");
         double cap = 4;
         boolean fixed = false;
+        boolean tracking=false;
         switch(stage) {
+            case SURVEY,SURVEY_DONE -> {
+                var body=planet.logicalPose().orientation();
+                body.transformInverse(localR.set(r));
+                body.transformInverse(localV.set(rv).sub(to.set(spin).cross(r)));
+                survey.velocity(localR,localV,parkedRadius,desired);
+                body.transform(desired); desired.add(to.set(spin).cross(r));
+                if (stage==Stage.SURVEY && survey.done()) set(Stage.SURVEY_DONE,now);
+                tracking=true;
+            }
             case RISE, PARK -> {
                 goal.set(r).normalize(parkedRadius);
                 if (Math.abs(r.length()-parkedRadius)<.9 && rv.length()<.9) {
@@ -373,8 +442,10 @@ final class PlutoBerth {
                 }
             }
         }
-        desired.set(goal).sub(r).mul(1.25);
-        if (desired.lengthSquared()>cap*cap) desired.normalize(cap);
+        if (!tracking) {
+            desired.set(goal).sub(r).mul(1.25);
+            if (desired.lengthSquared()>cap*cap) desired.normalize(cap);
+        }
         if (fixed) desired.add(to.set(spin).cross(r));
         if (flight.proximity.threat != null) {
             // Pluto and Charon are handled above. Never disable normal debris,
@@ -399,7 +470,7 @@ final class PlutoBerth {
         if (d<moonClear+1) desiredVelocity.fma(Math.min(3,moonClear+1-d),away);
         // A radial exit might face the moon. Bias sideways along its limb
         // rather than repeatedly trying a line straight through the sphere.
-        if ((stage==Stage.RISE || stage==Stage.PARK || stage==Stage.TURN) && inward>maxIn+.25) {
+        if ((scanning() || stage==Stage.RISE || stage==Stage.PARK || stage==Stage.TURN) && inward>maxIn+.25) {
             var tangent=tmp.set(r).normalize();
             tangent.fma(-tangent.dot(away),away);
             if(tangent.lengthSquared()<.04) tangent.set(Math.abs(away.y)<.8?0:1, Math.abs(away.y)<.8?1:0,0).orthogonalize(away);

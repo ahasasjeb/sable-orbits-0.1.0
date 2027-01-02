@@ -16,7 +16,8 @@ allprojects {
         def game = layout.buildDirectory.dir("world-" + UUID.randomUUID())
         neoForge.runs.server.gameDirectory.set(game)
         neoForge.runs.server.jvmArgument '-XX:ActiveProcessorCount=3'
-        neoForge.runs.server.systemProperty 'nadir.marker.mission', project.hasProperty('plutoMission').toString()
+        neoForge.runs.server.systemProperty 'nadir.marker.mission', (project.hasProperty('plutoMission') || project.hasProperty('plutoEmpty')).toString()
+        neoForge.runs.server.systemProperty 'nadir.marker.empty', project.hasProperty('plutoEmpty').toString()
         neoForge.runs.server.systemProperty 'nadir.marker.cutoff', project.hasProperty('plutoCutoff').toString()
         tasks.named('runServer').configure {
             doFirst {
@@ -34,7 +35,7 @@ sync-chunk-writes=false
 '''
             }
             doLast {
-                def tag = project.hasProperty('plutoCutoff') ? 'PLUTO_CUTOFF_PASS' : project.hasProperty('plutoMission') ? 'PLUTO_MARKER_MISSION_PASS' : 'PLUTO_MARKER_SURVEY_PASS'
+                def tag = project.hasProperty('plutoCutoff') ? 'PLUTO_CUTOFF_PASS' : project.hasProperty('plutoEmpty') ? 'PLUTO_SWEEP_EMPTY_PASS' : project.hasProperty('plutoMission') ? 'PLUTO_MARKER_MISSION_PASS' : 'PLUTO_MARKER_SURVEY_PASS'
                 if (!new File(game.get().asFile, 'logs/latest.log').text.contains(tag))
                     throw new GradleException('Pluto validation failed; see '+game.get().asFile)
                 logger.lifecycle("Saved genuine game-camera evidence and logs in "+game.get().asFile)
